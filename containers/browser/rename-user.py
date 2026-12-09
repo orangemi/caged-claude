@@ -12,7 +12,8 @@ subprocess.run(['groupmod', '-n', APP_USER, 'abc'], check=True)
 # These are upstream-owned service scripts and desktop defaults, not arbitrary
 # libraries: replacing Python's unrelated `abc` module would corrupt programs.
 pattern = re.compile(r'(?<![\w-])abc(?![\w-])')
-roots = [Path('/etc/s6-overlay/s6-rc.d'), Path('/defaults'), Path('/etc/sudoers.d')]
+services = Path('/etc/s6-overlay/s6-rc.d')
+roots = [services, Path('/defaults'), Path('/etc/sudoers.d')]
 paths = [Path('/etc/sudoers')]
 for root in roots:
     paths.extend(root.rglob('*'))
@@ -33,8 +34,12 @@ for directory in ('/etc/crontabs', '/var/spool/cron/crontabs'):
     if old_path.exists():
         old_path.rename(old_path.with_name(APP_USER))
 
-for service in ('init-adduser', 'svc-de', 'svc-selkies'):
-    source = Path('/etc/s6-overlay/s6-rc.d') / service / 'run'
-    assert APP_USER in source.read_text() and not pattern.search(source.read_text()), service
+# Selkies 2.3 starts the desktop from svc-selkies. Older images have a separate service.
+required_services = ['init-adduser', 'svc-selkies']
+if (services / 'svc-de').is_dir():
+    required_services.append('svc-de')
+for service in required_services:
+    source = (services / service / 'run').read_text()
+    assert APP_USER in source and not pattern.search(source), service
 assert pwd.getpwnam(APP_USER).pw_dir == old.pw_dir
 print(f'Adapted {changed} desktop files for {APP_USER}; runtime UID/GID remain configurable')
