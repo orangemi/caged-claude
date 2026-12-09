@@ -26,15 +26,19 @@ class BrowserRecoveryRuntime(unittest.TestCase):
     def setUp(self):
         self.name = 'caged-browser-test-' + uuid.uuid4().hex[:12]
         self.addCleanup(self.docker, 'rm', '-f', '-v', self.name, check=False)
+        options = runtime_policy(resolve(['--settings', str(ROOT / 'config.example/app.yaml'),
+                                          '--timezone', 'Asia/Singapore'], environ={}))
+        self.policy = json.dumps(options)
         self.docker('run', '-d', '--name', self.name, '--network', 'none',
                     '--shm-size=512m', '-e', 'TZ=Asia/Singapore',
                     '-e', 'LC_ALL=en_US.UTF-8', '-e', 'LANG=en_US.UTF-8',
+                    '-e', POLICY_ENV + '=' + self.policy,
                     '-e', 'CHROME_CLI=--lang=en-US --accept-lang=en-US,en '
                           '--remote-debugging-address=127.0.0.1 --remote-debugging-port=9222',
                     os.environ['CAGED_BROWSER_TEST_IMAGE'])
 
     def inside(self, *command, check=True):
-        return self.docker('exec', '-e', 'DISPLAY=:1', self.name, *command, check=check)
+        return self.docker('exec', self.name, '/usr/bin/with-contenv', *command, check=check)
 
     def windows(self):
         result = self.inside('xdotool', 'search', '--onlyvisible', '--class', 'chromium', check=False)
@@ -57,8 +61,8 @@ class BrowserRecoveryRuntime(unittest.TestCase):
             if value:
                 return value
             time.sleep(0.2)
-        self.fail('Browser recovery timed out: ' +
-                  self.docker('logs', '--tail', '30', self.name, check=False).stdout)
+        logs = self.docker('logs', '--tail', '30', self.name, check=False)
+        self.fail('Browser recovery timed out: ' + logs.stdout + logs.stderr)
 
     def assert_usable(self, previous_pid=None):
         self.wait_for(lambda: self.browser_pid() not in ('', previous_pid))
@@ -83,10 +87,8 @@ class BrowserRecoveryRuntime(unittest.TestCase):
 
     def test_last_tab_last_window_and_crash_reopen_a_usable_new_tab(self):
         pid = self.assert_usable()
-        options = runtime_policy(resolve(['--settings', str(ROOT / 'config.example/app.yaml'),
-                                          '--timezone', 'Asia/Singapore'], environ={}))
         probe = self.docker('run', '--rm', '--network', 'container:' + self.name,
-                           '-e', POLICY_ENV + '=' + json.dumps(options), '--entrypoint', 'python3',
+                           '-e', POLICY_ENV + '=' + self.policy, '--entrypoint', 'python3',
                            os.environ.get('CAGED_BROWSER_TEST_PROBE_IMAGE', 'caged-claude-network:local'),
                            '-m', 'caged.runtime.checks.browser', 'settings', timeout=45)
         self.assertEqual(json.loads(probe.stdout)['language'], 'en-US')
