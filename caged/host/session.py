@@ -59,15 +59,30 @@ class Session:
     def start_network(self):
         start_timezone(self.args)
         engine.ensure_names_available(self.instance.names)
-        source = proxy.load_node(self.args.proxy_file_path, self.args.node)
-        selected_proxy, addresses = proxy.pin_node(source, self.args.bootstrap_dns,
-                                                   proxy.source_resolvers(self.args.proxy_file_path))
+        node, relay = proxy.load_node(self.args.proxy_file_path, self.args.node)
+        resolvers = proxy.source_resolvers(self.args.proxy_file_path)
+        # A chained node is reached through its relay: the relay is what the gateway
+        # dials, pins and allows, and the node itself is only dialed inside it.
+        source = relay or node
+        selected_proxy, addresses = proxy.pin_node(source, self.args.bootstrap_dns, resolvers)
         pinned = {'host': None if selected_proxy.get('server') == str(source['server']) else str(source['server']),
                   'addresses': addresses, 'resolved_at': time.time()}
-        ui.ok('Node', f'{self.args.node} → {", ".join(addresses)}')
-        if not protocols.uses_tls(source):
-            ui.warn('Node', 'no TLS: the proxy username and password, every target host and any non-HTTPS '
-                            'traffic cross the network to the node in plain text.')
+        exit_proxy = None
+        if relay:
+            # Pinned too, so the gateway never resolves the node through itself.
+            exit_proxy, exit_addresses = proxy.pin_node(node, self.args.bootstrap_dns, resolvers)
+            pinned['exit'] = exit_addresses[0]
+            ui.ok('Node', f'{self.args.node} via {relay["name"]} → {", ".join(addresses)}, then {exit_addresses[0]}')
+        else:
+            ui.ok('Node', f'{self.args.node} → {", ".join(addresses)}')
+        if relay and not protocols.uses_tls(relay):
+            ui.warn('Node', 'relay without TLS: its username and password and the node address cross the network '
+                            'to the relay in plain text.')
+        if not protocols.uses_tls(node):
+            hop = 'from the relay to the node in plain text, and the relay can read them' if relay \
+                else 'to the node in plain text'
+            ui.warn('Node', f'no TLS: the proxy username and password, every target host and any non-HTTPS '
+                            f'traffic cross the network {hop}.')
         self.node_path = self.choose_node_path(selected_proxy, addresses, str(source['server']))
         selected_proxy, firewall_addresses, extra_mounts = self.gateway_endpoint(selected_proxy, addresses, str(source['server']))
         pinned['path'] = {key: value for key, value in self.node_path.items() if key != 'check'}
@@ -89,7 +104,7 @@ class Session:
                    '--tmpfs', '/tmp:rw,noexec,nosuid,size=16m',
                    '--dns', '127.0.0.1', '-p', self.ui_publish(), *extra_mounts,
                    '-e', POLICY_ENV + '=' + json.dumps(self.policy), *EMPTY_PROXY_ENV, images.IMAGES['network']]
-        payload = json.dumps({'proxy': selected_proxy, 'addresses': firewall_addresses, 'pinned': pinned,
+        payload = json.dumps({'proxy': selected_proxy, 'exit': exit_proxy, 'addresses': firewall_addresses, 'pinned': pinned,
                               # A relayed socket looks the same as a local one from inside the gateway.
                               'dialer': {'kind': 'unix', 'socket': self.node_path['socket']} if 'socket' in self.node_path
                               else {'kind': self.node_path['kind']},
@@ -107,7 +122,7 @@ class Session:
                                                     stdout=self.log('network'), stderr=subprocess.STDOUT)
             self.gateway_process.stdin.write(payload)
             self.gateway_process.stdin.close()
-        del selected_proxy, source
+        del selected_proxy, source, node, relay, exit_proxy
         status, state = self.wait_ready()
         self.use_network(status, state)
         egress = self.check_egress()

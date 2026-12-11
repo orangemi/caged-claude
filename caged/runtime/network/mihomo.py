@@ -6,26 +6,33 @@ from caged.shared.policy import policy
 from .lease import CORE_MARK
 
 NODE = "CAGED_NODE"
+# A chained node's relay; NODE then names the node itself, dialed through it.
+RELAY = "CAGED_RELAY"
 TUN = "caged0"
 # Only used to choose among the node's own pinned addresses, through the node.
 HEALTH_URL = 'https://www.gstatic.com/generate_204'
 
 
-def node_proxies(proxy, addresses=None):
-    """One proxy named NODE, or a fallback group NODE over one proxy per pinned address."""
+def node_proxies(proxy, addresses=None, name=NODE):
+    """One proxy named name, or a fallback group name over one proxy per pinned address."""
     if not addresses or len(addresses) == 1:
-        return [{**proxy, 'name': NODE}], []
-    members = [{**proxy, 'server': address, 'name': f'{NODE}-{index}'} for index, address in enumerate(addresses, 1)]
-    group = {'name': NODE, 'type': 'fallback', 'proxies': [member['name'] for member in members],
+        return [{**proxy, 'name': name}], []
+    members = [{**proxy, 'server': address, 'name': f'{name}-{index}'} for index, address in enumerate(addresses, 1)]
+    group = {'name': name, 'type': 'fallback', 'proxies': [member['name'] for member in members],
              'url': HEALTH_URL, 'interval': 300, 'timeout': 5000, 'lazy': False}
     return members, [group]
 
 
-def make_config(proxy, secret, addresses=None):
+def make_config(proxy, secret, addresses=None, exit=None):
+    """exit: a chained node, which NODE then names, dialed through proxy as RELAY."""
     options = policy()
     upstreams = options['dns_upstream']
     upstreams = [upstreams] if isinstance(upstreams, str) else upstreams
-    proxies, groups = node_proxies(proxy, addresses)
+    if exit is None:
+        proxies, groups = node_proxies(proxy, addresses)
+    else:
+        proxies, groups = node_proxies(proxy, addresses, RELAY)
+        proxies.append({**exit, 'name': NODE, 'dialer-proxy': RELAY})
     config = {
         'mode': 'global',
         'log-level': 'warning',

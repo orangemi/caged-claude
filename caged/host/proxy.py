@@ -42,20 +42,44 @@ def load_config(path):
     return config
 
 
+def split_chain(node, nodes):
+    """(node without its dialer-proxy, the relay it names or None, (short reason, message) or None).
+
+    A chained node's dialer-proxy must name another node in the same file that is
+    not chained itself; proxy groups, providers and longer chains are refused."""
+    name = node.get('dialer-proxy')
+    if not name:
+        return node, None, protocols.check(node)
+    exit = {key: value for key, value in node.items() if key != 'dialer-proxy'}
+    relay = next((item for item in nodes if item.get('name') == name), None)
+    if relay is None:
+        return exit, None, ('relay is not a node', (
+            f'Its dialer-proxy {name!r} is not a node in this file; a proxy group or provider '
+            'cannot be the relay yet. Point dialer-proxy at a node.'))
+    if relay.get('dialer-proxy'):
+        return exit, None, ('relay is chained', (
+            f'Its relay {name!r} is chained too; only a node behind one standalone relay is supported.'))
+    found = protocols.check(relay)
+    if found:
+        return exit, None, ('relay ' + found[0], f'Its relay {name!r}: {found[1]}')
+    return exit, relay, protocols.check(exit)
+
+
 def load_node(path, name=None):
-    """List the file's proxies, or return the one named node after validating it."""
+    """List the file's proxies, or return the named node and its relay (or None) after validating them."""
     config = load_config(path)
     nodes = [node for node in config.get('proxies') or [] if isinstance(node, dict)]
     if name is None:
         return [{'name': node.get('name'), 'type': node.get('type'), 'udp': node.get('udp'),
-                 'unsupported': (protocols.check(node) or [None])[0]} for node in nodes]
+                 'relay': node.get('dialer-proxy'),
+                 'unsupported': (split_chain(node, nodes)[2] or [None])[0]} for node in nodes]
     node = next((node for node in nodes if node.get('name') == name), None)
     if node is None:
         raise CageError('Selected node was not found in the proxy configuration.')
-    problem = protocols.problem(node)
-    if problem:
-        raise CageError(problem)
-    return node
+    node, relay, found = split_chain(node, nodes)
+    if found:
+        raise CageError(found[1])
+    return node, relay
 
 
 def safe_resolver(url):

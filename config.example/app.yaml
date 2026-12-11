@@ -3,7 +3,7 @@
 # 可选项均已注释，旁边注明默认值；需要覆盖时取消注释。
 proxy:
   # file_path: mihomo.yaml  # 可选，默认 mihomo.yaml，与本应用 YAML 同目录。
-  node: "Singapore"
+  node: "Node"
   expected_country: SG  # 两位国家代码；null 或 any 表示不限制国家。中国大陆出口（CN）始终拒绝。
   # 可选。启动时经宿主网络解析节点服务器域名，最多 4 个 DoH，同时查询、按顺序取第一个有公网 IPv4 的结果。
   # 节点文件 dns.proxy-server-nameserver 中的 HTTPS DoH 会排在这些之前。

@@ -47,6 +47,20 @@ class PinnedAddresses(unittest.TestCase):
         self.assertEqual(config['dns']['default-nameserver'], ['1.1.1.1', '9.9.9.9'])
         self.assertEqual(([proxy['name'] for proxy in single['proxies']], single['proxy-groups']), (['CAGED_NODE'], []))
 
+    def test_a_chained_node_is_the_global_node_dialed_through_its_relay(self):
+        relay = {'type': 'anytls', 'server': '203.0.113.1', 'port': 443}
+        exit = {'type': 'http', 'server': '198.51.100.9', 'port': 8080}
+        with patch.dict(os.environ, {POLICY_ENV: json.dumps(POLICY)}):
+            config = mihomo.make_config(relay, 's', ['203.0.113.1', '203.0.113.2'], exit)
+            single = mihomo.make_config(relay, 's', None, exit)
+        self.assertEqual([(proxy['name'], proxy['server'], proxy.get('dialer-proxy')) for proxy in config['proxies']],
+                         [('CAGED_RELAY-1', '203.0.113.1', None), ('CAGED_RELAY-2', '203.0.113.2', None),
+                          ('CAGED_NODE', '198.51.100.9', 'CAGED_RELAY')])
+        self.assertEqual([group['name'] for group in config['proxy-groups']], ['CAGED_RELAY'])
+        self.assertEqual([(proxy['name'], proxy.get('dialer-proxy')) for proxy in single['proxies']],
+                         [('CAGED_RELAY', None), ('CAGED_NODE', 'CAGED_RELAY')])
+        self.assertEqual(config['dns']['nameserver'][0], 'https://1.1.1.1/dns-query#CAGED_NODE')
+
 
 class MainlandRanges(unittest.TestCase):
     def test_bundled_list_matches_known_mainland_and_foreign_addresses(self):
