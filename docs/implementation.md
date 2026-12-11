@@ -77,7 +77,7 @@ browser 与 claude 的应用用户名固定为 `claude-user`。UID/GID 默认值
 `./cage up` 按依赖顺序启动三个容器：
 
 1. 检查实例名称和本地端口是否可用。
-2. 从 `proxy.file_path` 指定的节点文件（默认应用 YAML 同目录的 `mihomo.yaml`）读取 `proxy.node`，检查是否为当前支持的独立节点（TCP 上的 TLS）。
+2. 从 `proxy.file_path` 指定的节点文件（默认应用 YAML 同目录的 `mihomo.yaml`）读取 `proxy.node`，检查是否为当前支持的独立节点（TCP 上的 TLS，或 HTTP 代理）。
 3. 将节点服务器域名解析并固定为真实公网 IPv4，同时保留 SNI。
 4. 按项目源码哈希检查镜像，必要时构建。
 5. 后台启动网络容器，通过 `docker exec -i` 的标准输入将节点参数写入其私有 tmpfs 中的启动文件；网关读完后删除该文件。
@@ -112,14 +112,14 @@ config/mihomo.yaml   # 默认的节点文件，可通过 proxy.file_path 更换
 mode: global
 proxies:
   - name: CAGED_NODE
-    # 其余字段来自选定的独立节点（AnyTLS、Trojan、VLESS、VMess，见 configuration.md）
+    # 其余字段来自选定的独立节点（AnyTLS、Trojan、VLESS、VMess、HTTP，见 configuration.md）
 proxy-groups: []
 rules: []
 ```
 
 启动后还会通过 mihomo 控制接口确认 `GLOBAL` 选择的是 `CAGED_NODE`。因此，项目快照中保留的原始规则、策略组选择和运行模式不会直接成为容器策略。更换节点通过 `--node` 完成；修改项目配置快照后需要重启容器读取，不做实时同步。
 
-支持 TCP 上 TLS 的独立节点：AnyTLS、Trojan、VLESS、VMess（后两者需 `tls: true`，含 Reality），协议表在 `caged/shared/protocols.py`，启动器和网关共用。带有 `dialer-proxy` 的链式节点会被拒绝，避免只复制末端节点却遗漏前置链路。节点的 SNI、TLS 校验等参数沿用源配置，程序不自动改写其校验强度；只在 `server` 被换成固定 IP 时，为空的 TLS 名称字段（`sni` 或 `servername`）和 `ws` 的 `Host` 头补上原域名。
+支持 TCP 上 TLS 的独立节点：AnyTLS、Trojan、VLESS、VMess（后两者需 `tls: true`，含 Reality），以及 HTTP 代理（`tls` 可开可不开；不开时启动时警告明文，拨号器路由带 `plain`，只确认 TCP 可连），协议表在 `caged/shared/protocols.py`，启动器和网关共用。带有 `dialer-proxy` 的链式节点会被拒绝，避免只复制末端节点却遗漏前置链路。节点的 SNI、TLS 校验等参数沿用源配置，程序不自动改写其校验强度；只在 `server` 被换成固定 IP 时，为空的 TLS 名称字段（`sni` 或 `servername`，明文 HTTP 代理除外）和 `ws` 的 `Host` 头补上原域名。
 
 ## 5. 网站流量如何到达代理
 

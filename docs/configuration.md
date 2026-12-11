@@ -27,17 +27,19 @@ config/mihomo.yaml   # mihomo 节点和凭证
 
 ### 支持的节点
 
-网关防火墙只放行到节点地址的 TCP，宿主拨号器只中继 TCP，并在启动前与节点做一次 TLS 握手确认可达。所以节点必须是 **TCP 上的 TLS**；协议本身由 mihomo 端到端处理，caged 不改动它的参数。
+网关防火墙只放行到节点地址的 TCP，宿主拨号器只中继 TCP，并在启动前与节点做一次 TLS 握手确认可达。所以节点必须是 **TCP 上的 TLS**，唯一的例外是明文 HTTP 代理；协议本身由 mihomo 端到端处理，caged 不改动它的参数。
 
 | 协议 | 要求 | TLS 名称字段 |
 |---|---|---|
 | `anytls`、`trojan` | 无 | `sni` |
 | `vless`、`vmess` | `tls: true`（Reality 也需要）；传输 `network` 为 `tcp`（默认）、`ws` 或 `grpc` | `servername` |
+| `http` | 无。`tls: true` 为 HTTPS 代理；不开 TLS 时拨号器只确认 TCP 可连 | `sni`（仅 `tls: true`） |
 
 - 节点 `server` 是域名时，启动器经 DoH 解析并换成固定 IP；TLS 名称字段没填时补上原域名。`ws` 传输没有 `Host` 头时，同样补原域名。已填写的值保持不变，例如 Reality 的 `servername`。
+- 不开 TLS 的 `http` 节点可以启动，但会警告：到节点这一段是明文，代理的用户名密码、每个连接的目标域名和非 HTTPS 流量都可见，经过前置中继时中继也能看到。HTTPS 网站的内容仍受网站自己的 TLS 保护。能用 `tls: true` 时优先用。
 - 以下节点会拒绝启动，并说明原因：
   - `hysteria`、`hysteria2`、`tuic`、`wireguard` 需要到节点的 UDP；
-  - `ss` 等其他协议、不开 TLS 的 `vless`/`vmess`、`h2` 等其他传输暂不支持；
+  - `ss`、`socks5` 等其他协议、不开 TLS 的 `vless`/`vmess`、`h2` 等其他传输、带 `network` 的 `http` 暂不支持；
   - 有 `dialer-proxy` 的链式节点会拒绝，而不是遗漏链路参数。
 - `./cage nodes` 列出全部节点，不支持的节点后面注明原因，例如 `not supported: needs UDP to the node`。
 - 节点自身的 UDP（如 `udp: true`）经 TCP 连接承载，不受上面的限制。

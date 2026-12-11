@@ -236,3 +236,15 @@ func TestSupersededByANewerBuild(t *testing.T) {
 		t.Fatal("a different wanted binary supersedes only its own role")
 	}
 }
+
+func TestPlainRouteChecksOnlyTCP(t *testing.T) {
+	// A plain HTTP proxy accepts TCP but never answers a TLS handshake.
+	node := echo(t, "http-proxy")
+	dialer := &net.Dialer{Timeout: dialTimeout}
+	if got := probe(dialer, Route{Targets: []string{node}, Plain: true}); !got.OK {
+		t.Fatalf("plain probe %+v", got)
+	}
+	if got := probe(dialer, Route{Targets: []string{node}, SNI: "node.example"}); got.OK {
+		t.Fatalf("TLS probe of a plain endpoint passed: %+v", got)
+	}
+}
