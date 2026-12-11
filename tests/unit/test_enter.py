@@ -44,11 +44,15 @@ class ContainerEntry(unittest.TestCase):
         self.assertFalse(any(item.startswith('TERM') for item in result))  # no terminal, nothing to describe
 
     def test_claude_runs_directly_with_shell_set_to_the_login_shell(self):
+        self.client['Mounts'] = [{'Type': 'bind', 'Source': '/work', 'Destination': '/work', 'RW': True}]
         with patch.object(engine, 'inspect', side_effect=[self.client, self.gateway]), \
                 patch.object(claude, 'resolve', return_value=SimpleNamespace(instance='fixture')):
-            result = claude.command(['-p', '$(touch /tmp/should-not-run)'], tty=False)
+            result = claude.command(['-p', '$(touch /tmp/should-not-run)'], tty=True, environ={'PWD': '/work'})
         self.assertEqual(result[-3:], ['claude', '-p', '$(touch /tmp/should-not-run)'])
-        self.assertEqual(result[result.index('client-id') + 1:-3], ['sh', '-c', enter.FIND_LOGIN_SHELL + 'exec "$@"', 'sh'])
+        at = result.index('client-id')
+        self.assertEqual(result[at + 1:at + 3], ['sh', '-c'])
+        self.assertEqual(result[at + 3], enter.FIND_LOGIN_SHELL + claude.RECORD_PID + 'exec "$@"')
+        self.assertEqual(result[at + 4], 'sh')
 
     def test_browser_role_and_command_arguments_are_forwarded_without_shell_expansion(self):
         arguments = ['printf', '%s', '$(touch /tmp/should-not-run)', '--instance', 'literal-value']

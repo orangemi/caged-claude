@@ -215,6 +215,7 @@ CLAUDE_CONFIG_DIR=/home/claude/.claude
 | `CAGED_DOCKER_SOCK` | 指定 Docker socket；默认 `/var/run/docker.sock`，Linux 上会使用 `unix://` 形式的 `DOCKER_HOST` |
 | `CAGED_NATIVE=1` | 不用容器，直接用宿主机的 Python 3.9+ 运行（需要 PyYAML，节点使用域名时还需要 dnspython） |
 | `CAGED_DIALER=0` | 不编译、不启动宿主拨号器（见 `proxy.host_tunnel`） |
+| `CAGED_PASS_ENV` | `./cage claude` 额外传给 Claude 的环境变量名，空格或冒号分隔；`CLAUDE_*`、`ANTHROPIC_*` 等前缀默认就会传入；`HOME`、`PATH`、`LD_*`、`CAGED_*` 等不会传入，见 [claude-cli](claude-cli.md) |
 
 ## 从 caged-browser 升级
 

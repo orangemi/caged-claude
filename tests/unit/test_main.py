@@ -28,10 +28,21 @@ class Dispatch(unittest.TestCase):
             cli.assert_not_called()
 
     def test_entry_subcommands_replace_the_process_with_their_command(self):
-        with patch.dict(main.EXEC, claude=lambda argv: ['docker', 'exec', 'x', 'claude', *argv]), \
+        with patch.dict(main.EXEC, shell=lambda argv: ['docker', 'exec', 'x', *argv]), \
                 patch.object(main.os, 'execvp') as execvp:
+            main.main(['shell', '--', 'id'])
+        execvp.assert_called_once_with('docker', ['docker', 'exec', 'x', '--', 'id'])
+
+    def test_claude_exits_with_the_status_of_what_it_ran(self):
+        with patch.dict(main.RUN, claude=lambda argv: 7 if argv == ['-p', 'hi'] else 0), \
+                self.assertRaises(SystemExit) as raised:
             main.main(['claude', '-p', 'hi'])
-        execvp.assert_called_once_with('docker', ['docker', 'exec', 'x', 'claude', '-p', 'hi'])
+        self.assertEqual(raised.exception.code, 7)
+        def broken(argv):
+            raise CageError('outside a workspace')
+        with patch.dict(main.RUN, claude=broken), self.assertRaises(SystemExit) as raised:
+            main.main(['claude'])
+        self.assertEqual(raised.exception.code, 1)
 
     def test_entry_errors_are_reported_without_a_traceback(self):
         def broken(argv):

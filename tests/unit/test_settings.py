@@ -557,10 +557,11 @@ class Settings(unittest.TestCase):
         gateway = {'Id': 'fixture-network', 'State': {'Running': True}, 'Config': {'Labels': labels}}
         client = {'Id': 'fixture-claude', 'State': {'Running': True},
                   'Config': {'Labels': labels, 'Env': ['PUID=1000', 'PGID=1000']},
-                  'HostConfig': {'NetworkMode': 'container:fixture-network'}}
+                  'HostConfig': {'NetworkMode': 'container:fixture-network'},
+                  'Mounts': [{'Type': 'bind', 'Source': '/work', 'Destination': '/work', 'RW': True}]}
         with patch.object(engine, 'inspect', side_effect=[client, gateway]):
             actual = command(['--app-settings', str(self.path), '--model', 'sonnet',
-                              '--settings', 'claude-options.json'], tty=False)
+                              '--settings', 'claude-options.json'], tty=False, environ={'PWD': '/work'})
         self.assertEqual(actual[-5:], ['claude', '--model', 'sonnet', '--settings', 'claude-options.json'])
         self.assertIn('1000:1000', actual)
         self.assertNotIn('-t', actual)
