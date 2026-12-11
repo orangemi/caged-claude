@@ -37,3 +37,15 @@ proxies:
   #   client-fingerprint: chrome
   #   skip-cert-verify: false
   #   dialer-proxy: "Hong Kong Relay"
+
+  # HTTP 代理示例（默认注释，不启用）：tls: true 为 HTTPS 代理。去掉 tls 即为明文 HTTP 代理，
+  # 也能启动，但用户名密码、目标域名和非 HTTPS 流量会以明文经过到节点的这一段，启动时会警告。
+  # - name: "HTTP Proxy"
+  #   type: http
+  #   server: proxy.example.com
+  #   port: 443
+  #   username: "REPLACE_WITH_YOUR_PROXY_USERNAME"
+  #   password: "REPLACE_WITH_YOUR_PROXY_PASSWORD"
+  #   tls: true
+  #   sni: proxy.example.com
+  #   skip-cert-verify: false

@@ -15,17 +15,26 @@ REALITY = {'name': 'reality', 'type': 'vless', 'server': 'node.example', 'port':
 class Supported(unittest.TestCase):
     def test_tls_over_tcp_nodes_are_carried(self):
         for node in ({'type': 'anytls'}, {'type': 'trojan'}, REALITY, {'type': 'vmess', 'tls': True, 'network': 'ws'},
-                     {'type': 'vless', 'tls': True, 'network': 'grpc'}):
+                     {'type': 'vless', 'tls': True, 'network': 'grpc'}, {'type': 'http', 'tls': True}):
             with self.subTest(node=node.get('type')):
                 self.assertIsNone(protocols.check(node))
+                self.assertTrue(protocols.uses_tls(node))
+
+    def test_a_plain_http_proxy_is_carried_without_tls(self):
+        for node in ({'type': 'http'}, {'type': 'http', 'tls': False, 'username': 'u', 'password': 'p'}):
+            with self.subTest(node=node):
+                self.assertIsNone(protocols.check(node))
+                self.assertFalse(protocols.uses_tls(node))
 
     def test_other_nodes_say_why(self):
         cases = [({'type': 'hysteria2'}, 'needs UDP to the node', 'carry only TCP'),
                  ({'type': 'tuic'}, 'needs UDP to the node', 'carry only TCP'),
-                 ({'type': 'ss'}, 'protocol not supported yet', 'anytls, trojan, vless, vmess over TLS'),
+                 ({'type': 'ss'}, 'protocol not supported yet', 'anytls, trojan, vless, vmess, http.'),
+                 ({'type': 'socks5'}, 'protocol not supported yet', 'socks5 nodes are not supported yet'),
                  ({'type': 'vless'}, 'no TLS', 'tls: true'),
                  ({'type': 'vmess', 'tls': False}, 'no TLS', 'tls: true'),
                  ({**REALITY, 'network': 'h2'}, 'h2 transport', 'tcp, ws, grpc'),
+                 ({'type': 'http', 'tls': True, 'network': 'ws'}, 'ws transport', 'plain TCP'),
                  ({'type': 'anytls', 'dialer-proxy': 'front'}, 'chained node', 'expanded')]
         for node, short, message in cases:
             with self.subTest(node=node):
@@ -42,6 +51,10 @@ class KeepName(unittest.TestCase):
         self.assertEqual(vless['servername'], 'node.example')
         self.assertNotIn('sni', vless)
         self.assertEqual(protocols.tls_name(vless), 'node.example')
+        self.assertEqual(protocols.keep_name({'type': 'http', 'tls': True}, 'node.example')['sni'], 'node.example')
+
+    def test_a_plain_http_proxy_gets_no_tls_name(self):
+        self.assertEqual(protocols.keep_name({'type': 'http'}, 'node.example'), {'type': 'http'})
 
     def test_explicit_names_and_headers_are_kept(self):
         self.assertEqual(protocols.keep_name(REALITY, 'node.example')['servername'], 'cover.example')

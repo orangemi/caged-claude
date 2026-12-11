@@ -82,7 +82,7 @@ class NodePath(DialerTest):
         args = SimpleNamespace(host_tunnel=mode, instance='one', host_bridge_address='0.250.250.254')
         return SimpleNamespace(args=args, dialer_registered=False, node_path={'kind': 'direct'})
 
-    def choose(self, mode, tunnels=None, check=None, running=True, system='Darwin', env=None, relay=None):
+    def choose(self, mode, tunnels=None, check=None, running=True, system='Darwin', env=None, relay=None, node=NODE):
         session = self.session(mode)
         if running:
             self.write_status(interface='en0')
@@ -96,7 +96,7 @@ class NodePath(DialerTest):
                 patch.object(dialer, 'wait_relay', side_effect=relay or (lambda instance: {'listening': True})), \
                 patch.dict('os.environ', {'CAGED_HOST_OS': system, **(env or {})}), \
                 redirect_stdout(output), redirect_stderr(errors):
-            path = Session.choose_node_path(session, NODE, ['203.0.113.1'], 'node.example')
+            path = Session.choose_node_path(session, node, ['203.0.113.1'], 'node.example')
         return session, path, output.getvalue() + errors.getvalue()
 
     ok = {'bound': {'ok': True}, 'default': {'ok': False, 'error': 'connection closed during the TLS handshake'},
@@ -129,6 +129,17 @@ class NodePath(DialerTest):
         self.assertEqual(node['servername'], 'cover.example')
         route = json.loads((self.folder / 'routes.json').read_text())['instances']['one']
         self.assertEqual(route['sni'], 'node.example')  # NODE (anytls) registered with its sni
+        self.assertNotIn('plain', route)
+
+    def test_a_plain_http_node_asks_the_dialer_to_check_only_tcp(self):
+        self.choose('auto', {'1.1.1.1': 'utun4'}, self.ok,
+                    node={'type': 'http', 'server': '203.0.113.1', 'port': 8080})
+        route = json.loads((self.folder / 'routes.json').read_text())['instances']['one']
+        self.assertTrue(route['plain'])
+        self.choose('auto', {'1.1.1.1': 'utun4'}, self.ok,
+                    node={'type': 'http', 'tls': True, 'server': '203.0.113.1', 'port': 443})
+        route = json.loads((self.folder / 'routes.json').read_text())['instances']['one']
+        self.assertNotIn('plain', route)
 
     def test_linux_dialer_endpoint_is_a_mounted_socket(self):
         _, path, _ = self.choose('dialer', check=self.ok, system='Linux')

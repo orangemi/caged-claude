@@ -54,6 +54,8 @@ type Route struct {
 	Targets  []string `json:"targets"` // "ip:port", tried in order
 	SNI      string   `json:"sni"`
 	Revision int64    `json:"revision"`
+	// Plain: the node speaks no TLS (a plain HTTP proxy); the check stops at TCP.
+	Plain bool `json:"plain,omitempty"`
 	// Relay, on WSL with Docker Engine: the Unix socket the gateway dials. The
 	// Linux-side relay forwards it to Listen, where the Windows dialer serves.
 	Relay string `json:"relay,omitempty"`
@@ -455,8 +457,9 @@ func pipe(a, b net.Conn) {
 	<-done
 }
 
-// check proves the bound path reaches the node's TLS endpoint, and records how
-// the host's default path compares (a different exit means a TUN was bypassed).
+// check proves the bound path reaches the node (its TLS endpoint unless the
+// route is plain), and records how the host's default path compares (a
+// different exit means a TUN was bypassed).
 func (s *server) check(i *instance, route Route) {
 	iface, err := s.refreshInterface(true)
 	result := &Check{Revision: route.Revision, Interface: iface.Name}
@@ -464,11 +467,11 @@ func (s *server) check(i *instance, route Route) {
 		result.Bound = Probe{Error: "no physical interface: " + err.Error()}
 	} else {
 		bound := boundDialer(iface)
-		result.Bound = probeTLS(bound, route)
+		result.Bound = probe(bound, route)
 		result.BoundExit = exitIP(bound)
 	}
 	plain := &net.Dialer{Timeout: dialTimeout}
-	result.Default = probeTLS(plain, route)
+	result.Default = probe(plain, route)
 	result.DefaultExit = exitIP(plain)
 	s.mu.Lock()
 	if i.status.Revision == route.Revision {
@@ -478,7 +481,7 @@ func (s *server) check(i *instance, route Route) {
 	log.Printf("%s: check bound=%v default=%v via %s", i.name, result.Bound.OK, result.Default.OK, iface.Name)
 }
 
-func probeTLS(dialer *net.Dialer, route Route) Probe {
+func probe(dialer *net.Dialer, route Route) Probe {
 	start := time.Now()
 	var last error
 	for _, target := range route.Targets {
@@ -486,6 +489,10 @@ func probeTLS(dialer *net.Dialer, route Route) Probe {
 		if err != nil {
 			last = err
 			continue
+		}
+		if route.Plain {
+			_ = conn.Close()
+			return Probe{OK: true, Ms: time.Since(start).Milliseconds()}
 		}
 		name := route.SNI
 		if net.ParseIP(name) != nil {

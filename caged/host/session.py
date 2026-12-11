@@ -65,6 +65,9 @@ class Session:
         pinned = {'host': None if selected_proxy.get('server') == str(source['server']) else str(source['server']),
                   'addresses': addresses, 'resolved_at': time.time()}
         ui.ok('Node', f'{self.args.node} → {", ".join(addresses)}')
+        if not protocols.uses_tls(source):
+            ui.warn('Node', 'no TLS: the proxy username and password, every target host and any non-HTTPS '
+                            'traffic cross the network to the node in plain text.')
         self.node_path = self.choose_node_path(selected_proxy, addresses, str(source['server']))
         selected_proxy, firewall_addresses, extra_mounts = self.gateway_endpoint(selected_proxy, addresses, str(source['server']))
         pinned['path'] = {key: value for key, value in self.node_path.items() if key != 'check'}
@@ -217,7 +220,8 @@ class Session:
             return unavailable(f'WSL networking is {networking or "unknown"}: WSL reaches the Windows dialer only with '
                                'networkingMode=mirrored (set it in %UserProfile%\\.wslconfig, then wsl --shutdown), '
                                'or with Docker Desktop.')
-        route, revision = dialer.register(self.args.instance, addresses, node['port'], protocols.tls_name(node) or server)
+        route, revision = dialer.register(self.args.instance, addresses, node['port'], protocols.tls_name(node) or server,
+                                          plain=not protocols.uses_tls(node))
         self.dialer_registered = True
         check = dialer.wait_check(self.args.instance, revision)
         if path_kind == 'relay':

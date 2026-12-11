@@ -88,8 +88,10 @@ def routes():
         temporary.replace(DIR / 'routes.json')
 
 
-def register(instance, addresses, node_port, sni, environ=os.environ):
-    """Route this instance to its pinned addresses; returns (route, revision)."""
+def register(instance, addresses, node_port, sni, environ=os.environ, plain=False):
+    """Route this instance to its pinned addresses; returns (route, revision).
+
+    plain: the node speaks no TLS, so the dialer checks only that it accepts TCP."""
     revision = time.time_ns()
     path_kind = kind(environ)
     socket = None
@@ -102,6 +104,8 @@ def register(instance, addresses, node_port, sni, environ=os.environ):
              'sni': sni, 'revision': revision}
     if path_kind == 'relay':
         route['relay'] = socket
+    if plain:
+        route['plain'] = True
     with routes() as data:
         data['instances'][instance] = route
     return route, revision
