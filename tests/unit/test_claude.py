@@ -47,37 +47,63 @@ class Build(unittest.TestCase):
         self.assertIn(claude.RECORD_PID, arguments[at + 3])
         self.assertEqual(arguments[at + 4:], ['sh', supervision.token, 'claude', '--print', '--input-format', 'stream-json'])
 
-    def test_a_terminal_session_is_not_supervised(self):
-        arguments, supervision = self.build([], tty=True)
-        self.assertIsNone(supervision)
+    def test_a_terminal_session_is_supervised_too(self):
+        # Clients also run claude in a pseudo-terminal; it only decides -t.
+        arguments, supervision = self.build(['-c'], tty=True)
         self.assertIn('-t', arguments)
-        self.assertEqual(arguments[arguments.index('client-id') + 1:], enter.with_login_shell(['claude']))
+        self.assertEqual(supervision.container, 'client-id')
+        at = arguments.index('client-id')
+        self.assertEqual(arguments[at + 1:at + 3], ['sh', '-c'])
+        self.assertTrue(arguments[at + 3].startswith(enter.FIND_LOGIN_SHELL + claude.RECORD_PID))
+        self.assertEqual(arguments[at + 4:], ['sh', supervision.token, 'claude', '-c'])
 
     def test_only_leading_cage_options_are_taken(self):
         options, rest = claude.split_options(['--instance', 'a', '--app-settings=x.yaml', '-p', '--instance', 'b'])
         self.assertEqual((options.instance, options.app_settings), ('a', 'x.yaml'))
         self.assertEqual(rest, ['-p', '--instance', 'b'])
-        options, rest = claude.split_options(['--', '--instance', 'b'])
-        self.assertIsNone(options.instance)
+        options, rest = claude.split_options(['--instance', 'a', '--', '--instance', 'b'])
+        self.assertEqual(options.instance, 'a')
         self.assertEqual(rest, ['--instance', 'b'])
+        # A leading `--` is Claude's, as it would be for the host's claude.
+        options, rest = claude.split_options(['--', '-prompt'])
+        self.assertIsNone(options.instance)
+        self.assertEqual(rest, ['--', '-prompt'])
         options, rest = claude.split_options(['--app', 'abbreviations-are-claude-arguments'])
         self.assertIsNone(options.app_settings)
         self.assertEqual(rest, ['--app', 'abbreviations-are-claude-arguments'])
         with self.assertRaisesRegex(CageError, 'needs a value'):
             claude.split_options(['--instance'])
 
-    def test_a_directory_outside_the_workspaces_is_refused_for_a_client(self):
-        for pwd in ('/work/projects-other', '/home/claude/.claude', '/work/readonly/app', '/vol', '/'):
-            with self.subTest(pwd=pwd), patch.object(claude.os, 'getcwd', return_value=pwd):
-                with self.assertRaisesRegex(CageError, 'not inside a workspace.*/work/projects'):
-                    self.build([], environ={'PWD': pwd})
+    def test_a_directory_outside_the_workspaces_is_refused_with_or_without_a_terminal(self):
+        for tty in (False, True):
+            for pwd in ('/work/projects-other', '/home/claude/.claude', '/work/readonly/app', '/vol', '/'):
+                with self.subTest(pwd=pwd, tty=tty), patch.object(claude.os, 'getcwd', return_value=pwd):
+                    with self.assertRaisesRegex(CageError, 'not inside a workspace.*/work/projects') as raised:
+                        self.build([], tty=tty, environ={'PWD': pwd})
+                    # Never advise mounting this project (its config/ and state/) into the cage.
+                    self.assertNotIn('add it', str(raised.exception))
+                    self.assertIn(str(ROOT), str(raised.exception))
 
-    def test_a_terminal_outside_the_workspaces_starts_in_the_default_directory_with_a_warning(self):
-        with patch.object(claude.os, 'getcwd', return_value='/elsewhere'), \
-                patch('sys.stderr') as stderr:
-            arguments, _ = self.build([], tty=True, environ={'PWD': '/elsewhere'})
-        self.assertNotIn('-w', arguments)
-        self.assertIn('not inside a workspace', ''.join(call.args[0] for call in stderr.write.call_args_list))
+    def test_this_project_starts_claude_in_the_default_directory_quietly(self):
+        for tty in (False, True):
+            for pwd in (str(ROOT), str(ROOT / 'docs')):
+                with self.subTest(pwd=pwd, tty=tty), patch.object(claude.os, 'getcwd', return_value=pwd), \
+                        patch('sys.stderr') as stderr:
+                    arguments, _ = self.build([], tty=tty, environ={'PWD': pwd})
+                self.assertNotIn('-w', arguments)
+                stderr.write.assert_not_called()
+
+    def test_a_workspace_reached_through_a_symlink_is_recognised(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            real = Path(temporary).resolve() / 'real'
+            (real / 'app').mkdir(parents=True)
+            alias = Path(temporary) / 'alias'
+            alias.symlink_to(real)
+            self.client['Mounts'] = [mount(str(real))]
+            # The launcher's own cwd is the unresolved alias, as with `-w "$PWD"`.
+            with patch.object(claude.os, 'getcwd', return_value='/not/a/workspace'):
+                arguments, _ = self.build([], environ={'PWD': str(alias / 'app')})
+        self.assertEqual(arguments[arguments.index('-w') + 1], str(real / 'app'))
 
     def test_the_physical_directory_is_used_when_pwd_is_a_host_alias(self):
         with patch.object(claude.os, 'getcwd', return_value='/work/projects/app'):
@@ -88,7 +114,10 @@ class Build(unittest.TestCase):
         environ = {'PWD': '/work/projects', 'CLAUDE_CODE_USE_BEDROCK': '1', 'ANTHROPIC_MODEL': 'opus',
                    'MCP_TIMEOUT': '9', 'DISABLE_TELEMETRY': '1', 'OTEL_METRICS_EXPORTER': 'none',
                    'CLAUDE_CONFIG_DIR': '/Users/me/.claude', 'HOME': '/Users/me', 'PATH': '/opt/bin',
-                   'TMPDIR': '/var/folders/x', 'XOPC_SESSION': 's1', 'CAGED_PASS_ENV': 'XOPC_SESSION:MISSING bad-name'}
+                   'TMPDIR': '/var/folders/x', 'XOPC_SESSION': 's1', 'LD_PRELOAD': '/x.so', 'PYTHONPATH': '/x',
+                   'DOCKER_HOST': 'tcp://x', 'CAGED_CLAUDE_NODE': 'x',
+                   'CAGED_PASS_ENV': 'XOPC_SESSION:MISSING bad-name HOME PATH TMPDIR LD_PRELOAD PYTHONPATH '
+                                     'DOCKER_HOST CAGED_CLAUDE_NODE CLAUDE_CONFIG_DIR'}
         arguments, _ = self.build([], environ=environ)
         passed = [arguments[i + 1] for i, item in enumerate(arguments) if item == '-e']
         self.assertEqual(passed, ['ANTHROPIC_MODEL', 'CLAUDE_CODE_USE_BEDROCK', 'DISABLE_TELEMETRY', 'MCP_TIMEOUT',
@@ -99,10 +128,15 @@ class Build(unittest.TestCase):
         script = (ROOT / 'cage').read_text()
         prefixes = '|'.join(prefix.rstrip('_') for prefix in claude.FORWARDED_PREFIXES)
         self.assertIn(f'(({prefixes})_[A-Za-z0-9_]*)', script)
+        self.assertIn('|'.join(sorted(claude.NOT_FORWARDED, key=Script.NAMES.index)) + ') continue', script)
+        self.assertIn('|'.join(prefix + '*' for prefix in claude.NOT_FORWARDED_PREFIXES) + ') continue', script)
 
 
 class Script(unittest.TestCase):
     """./cage claude carries the client's environment into the launcher; other commands do not."""
+
+    # The order the script lists the names it never forwards.
+    NAMES = ['CLAUDE_CONFIG_DIR', 'HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'PWD', 'OLDPWD', 'HOSTNAME', 'TERM', 'TMPDIR']
 
     def run_cage(self, *argv, env=None):
         with tempfile.TemporaryDirectory(prefix='cg') as temporary:
@@ -131,6 +165,16 @@ class Script(unittest.TestCase):
         self.assertTrue(line.rstrip().endswith('claude -p hi'))
         self.assertNotIn('ANTHROPIC_MODEL', self.run_cage('status', env=env))
 
+    def test_names_that_would_steer_the_launcher_are_not_passed_even_when_listed(self):
+        env = {'LD_PRELOAD': '/x.so', 'PYTHONPATH': '/x', 'DOCKER_HOST': 'tcp://x', 'CAGED_NATIVE': '0',
+               'CLAUDE_CONFIG_DIR': '/x', 'XOPC_SESSION': 's1',
+               'CAGED_PASS_ENV': 'LD_PRELOAD PYTHONPATH DOCKER_HOST CAGED_NATIVE PATH HOME TMPDIR XOPC_SESSION'}
+        line = self.run_cage('claude', env=env)
+        for name in ('LD_PRELOAD', 'PYTHONPATH', 'DOCKER_HOST', 'CAGED_NATIVE', 'CLAUDE_CONFIG_DIR', 'PATH', 'TMPDIR'):
+            self.assertNotIn(f'-e {name} ', line)
+        self.assertEqual(line.count('-e HOME '), 1)  # the launcher's own, not a second one
+        self.assertIn('-e XOPC_SESSION ', line)
+
 
 class Signals(unittest.TestCase):
     """The recorded PID is what a forwarded signal reaches, as a real shell runs it."""
@@ -152,6 +196,21 @@ class Signals(unittest.TestCase):
                 self.assertEqual(oct(folder.stat().st_mode & 0o777), '0o700')
             finally:
                 started.kill()
+
+    def test_a_signal_without_a_recorded_pid_gives_up_quietly(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            script = self.snippet(claude.SIGNAL_RECORDED, Path(temporary)).replace(
+                f'-lt {claude.SIGNAL_WAIT_TENTHS} ]', '-lt 2 ]')
+            delivered = subprocess.run(['sh', '-c', script, 'sh', 'missing', 'TERM'],
+                                       capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(delivered.returncode, 0)
+        self.assertEqual(delivered.stderr, '')
+
+    def test_run_always_supervises(self):
+        with patch.object(claude, 'build', return_value=(['docker'], 'supervision')), \
+                patch.object(claude, 'supervise', return_value=5) as supervise:
+            self.assertEqual(claude.run(['-p']), 5)
+        supervise.assert_called_once_with(['docker'], 'supervision')
 
     def test_supervision_forwards_signals_and_returns_the_child_status(self):
         saved = {signum: signal.getsignal(signum) for signum in claude.FORWARDED_SIGNALS}
