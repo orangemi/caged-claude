@@ -12,3 +12,28 @@ proxies:
     udp: true
     client-fingerprint: chrome
     skip-cert-verify: false
+
+  # 链式节点示例（默认注释，不启用）：经前置节点连接出口节点，
+  # 链路为 本机 → Hong Kong Relay → US Exit → 目标。决定链式的只有出口节点上的
+  # dialer-proxy，值为前置节点或代理组的名字。启动器目前会拒绝带 dialer-proxy 的节点，
+  # ./cage nodes 会标注 chained node。
+  # - name: "Hong Kong Relay"
+  #   type: anytls
+  #   server: hk.example.com
+  #   port: 443
+  #   password: "REPLACE_WITH_YOUR_RELAY_PASSWORD"
+  #   sni: hk.example.com
+  #   udp: true
+  #   client-fingerprint: chrome
+  #   skip-cert-verify: false
+  #
+  # - name: "US Exit"
+  #   type: anytls
+  #   server: us.example.com
+  #   port: 443
+  #   password: "REPLACE_WITH_YOUR_EXIT_PASSWORD"
+  #   sni: us.example.com
+  #   udp: true
+  #   client-fingerprint: chrome
+  #   skip-cert-verify: false
+  #   dialer-proxy: "Hong Kong Relay"
