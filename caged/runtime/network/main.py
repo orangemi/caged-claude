@@ -86,6 +86,33 @@ def start_monitor(options):
     return monitor
 
 
+def validate_payload(payload):
+    """Check the launcher's payload before any of it reaches the firewall or mihomo.
+
+    Returns (proxy, route, addresses, exit). The addresses are all the firewall
+    will allow out: 1 to 4 literal IPv4 addresses with the node's server among
+    them, or none behind the host dialer's socket, where mihomo dials a loopback
+    forwarder and nothing leaves eth0. Raises on anything else.
+    """
+    proxy = payload['proxy']
+    route = payload.get('dialer') or {'kind': 'direct'}
+    if route['kind'] == 'unix':
+        addresses = []
+    else:
+        addresses = [str(ipaddress.IPv4Address(value)) for value in payload.get('addresses') or [proxy['server']]]
+        if not 1 <= len(addresses) <= 4 or proxy['server'] not in addresses:
+            raise RuntimeError('Invalid pinned node addresses')
+    if protocols.problem(proxy):
+        raise RuntimeError('Unsupported node transport')
+    # A chained node: proxy is its relay, and the node is dialed only inside the relay.
+    exit = payload.get('exit')
+    if exit is not None:
+        ipaddress.IPv4Address(exit['server'])
+        if protocols.problem(exit):
+            raise RuntimeError('Unsupported node transport')
+    return proxy, route, addresses, exit
+
+
 def main():
     os.umask(0o077)
     options = policy()
@@ -102,24 +129,9 @@ def main():
         bootstrap.unlink()
     else:
         payload = json.loads(sys.stdin.readline(1024 * 1024))
-    proxy = payload['proxy']
-    route = payload.get('dialer') or {'kind': 'direct'}
+    proxy, route, addresses, exit = validate_payload(payload)
     if route['kind'] == 'unix':
-        # The host dialer's socket: mihomo dials a loopback forwarder, nothing leaves eth0.
-        addresses = []
         proxy = {**proxy, 'port': forward_to_unix(route['socket'])}
-    else:
-        addresses = [str(ipaddress.IPv4Address(value)) for value in payload.get('addresses') or [proxy['server']]]
-        if not 1 <= len(addresses) <= 4 or proxy['server'] not in addresses:
-            raise RuntimeError('Invalid pinned node addresses')
-    if protocols.problem(proxy):
-        raise RuntimeError('Unsupported node transport')
-    # A chained node: proxy is its relay, and the node is dialed only inside the relay.
-    exit = payload.get('exit')
-    if exit is not None:
-        ipaddress.IPv4Address(exit['server'])
-        if protocols.problem(exit):
-            raise RuntimeError('Unsupported node transport')
     # Establish the deny policy before starting anything that can access the network.
     initialize()
     (ROOT / 'probe-mark').write_text(str(PROBE_MARK))
