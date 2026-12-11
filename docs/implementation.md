@@ -260,7 +260,7 @@ IPv6 的输入、转发、输出也默认拒绝，仅允许回环。IPv4 输入�
 
 `./cage claude` 校验实例所有权与网关 ID，然后 `docker exec` 到已运行的 Claude 容器执行 CLI。执行用户取容器实际的 PUID/PGID，使用其实际环境和工作目录，不用后来修改的配置去猜运行时身份。交互终端使用 `-it`，非交互 `-p` 场景只使用 `-i`；参数原样传给 Claude。退出对话只退出这次 exec，不停止容器。
 
-`./cage shell` 与 `./cage claude` 共用 `caged/host/enter.py` 的所有权、网关和身份校验，默认执行 Claude 容器内的 `bash -l`；也可选择 browser 或 network。network 使用其已有的 `sh`。`--root` 只改变此次容器内 exec 的 UID/GID、HOME 和用户环境，普通应用仍以 `claude-user` 运行。分隔符 `--` 后的命令按参数数组传给 Docker，不经过宿主 Shell 二次展开。
+`./cage shell` 与 `./cage claude` 共用 `caged/host/enter.py` 的所有权、网关和身份校验，默认以登录方式（`-l`）执行容器内当前用户的登录 shell，即容器自己 `/etc/passwd` 里的那一项，所以在笼子里 `chsh` 后立即生效；没有设置或不可执行时用 `bash`。`./cage claude` 把 `SHELL` 设为同一个登录 shell，Claude Code 用它执行命令。也可选择 browser 或 network。network 使用其已有的 `sh`。`--root` 只改变此次容器内 exec 的 UID/GID、HOME 和用户环境，普通应用仍以 `claude-user` 运行。分隔符 `--` 后的命令按参数数组传给 Docker，不经过宿主 Shell 二次展开。分配终端时，宿主的 `TERM`、`COLORTERM`、`TERM_PROGRAM`、`TERM_PROGRAM_VERSION` 经 launcher 传进容器（只传宿主上设置了的），否则 `docker exec -t` 会把 `TERM` 设成 `xterm`，容器里的程序只能用基础颜色（#25）。
 
 容器仍是 `--rm` 的临时外壳；Claude 环境与浏览器资料保存在宿主 `state/<实例>/`，每次启动重新挂载，见 [有状态环境设计](stateful-service.md)。
 

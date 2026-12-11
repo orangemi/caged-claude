@@ -148,7 +148,7 @@ launch() {
     set -- "$@" run --rm -i --init \
         --mount "type=bind,src=$sock,dst=/var/run/docker.sock" \
         --mount "type=bind,src=$root,dst=$root" \
-        -e HOME -e TERM -e "CAGED_HOST_UID=$(id -u)" -e "CAGED_HOST_GID=$(id -g)" -e CAGED_HOST_USER -e CAGED_HOST_OS \
+        -e HOME -e TERM -e COLORTERM -e TERM_PROGRAM -e TERM_PROGRAM_VERSION -e "CAGED_HOST_UID=$(id -u)" -e "CAGED_HOST_GID=$(id -g)" -e CAGED_HOST_USER -e CAGED_HOST_OS \
         -e CAGED_HOST_ROUTES -e CAGED_HOST_PROXY_PORTS -e CAGED_HOST_WSL -e CAGED_WSL_NETWORKING -e CAGED_DOCKER_DESKTOP \
         -w "$PWD"
     # Settings, node files and workspaces are validated inside the launcher,
