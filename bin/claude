@@ -1,0 +1,12 @@
+#!/bin/sh
+# Claude Code in the cage, under the name clients look for. Put this
+# directory first on PATH, link this file as `claude` somewhere on PATH, or
+# point a client's Claude binary setting at it (e.g. XOPC_CLAUDE_BIN).
+set -eu
+self=$0
+# Follow links to this file so ../cage resolves from its real location.
+while [ -L "$self" ]; do
+    link=$(readlink "$self")
+    case $link in /*) self=$link ;; *) self=$(dirname -- "$self")/$link ;; esac
+done
+exec "$(CDPATH= cd -- "$(dirname -- "$self")/.." && pwd -P)/cage" claude "$@"

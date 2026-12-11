@@ -10,7 +10,9 @@ ACTIONS = {'up': 'start', 'down': 'stop', 'status': 'status', 'nodes': 'nodes',
            'pause': 'pause', 'resume': 'resume', 'build': 'build'}
 CHECKS = ('test', 'verify', 'smoke', 'audit')
 # Subcommands that replace this process with a docker exec/logs command.
-EXEC = {'claude': claude.command, 'shell': shell.command, 'logs': logs.command}
+EXEC = {'shell': shell.command, 'logs': logs.command}
+# Subcommands that run, possibly supervising a child, and exit with its status.
+RUN = {'claude': claude.run}
 
 
 def fail(message):
@@ -31,14 +33,18 @@ def main(argv=None):
             fail('usage: ./cage check {' + ','.join(CHECKS) + '} [options]')
         sys.argv[0] = './cage check ' + rest[0]
         return cli.cli(rest)
-    if name in EXEC:
+    if name in EXEC or name in RUN:
         try:
-            arguments = EXEC[name](rest)
-            os.execvp(arguments[0], arguments)
-            return None  # not reached: execvp replaces this process
+            if name in RUN:
+                status = RUN[name](rest)
+            else:
+                arguments = EXEC[name](rest)
+                os.execvp(arguments[0], arguments)
+                return None  # not reached: execvp replaces this process
         except (ConfigError, CageError, OSError) as error:
             ui.error(error)
             raise SystemExit(1)
+        raise SystemExit(status)
     fail(f'unknown subcommand {name!r}; run ./cage help')
 
 

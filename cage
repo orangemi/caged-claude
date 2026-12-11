@@ -173,6 +173,16 @@ launch() {
     for name in $(env | sed -n 's/^\(CAGED_CLAUDE_[A-Za-z0-9_]*\)=.*/\1/p'); do
         set -- "$@" -e "$name"
     done
+    if [ "${1:-}" = claude ]; then
+        # Claude Code reads settings from its caller's environment. These reach
+        # the launcher only; caged/host/claude.py picks what reaches Claude, so
+        # keep the prefixes in step with FORWARDED_PREFIXES there.
+        for name in $(env | sed -n -E 's/^((CLAUDE|ANTHROPIC|MCP|OTEL|DISABLE)_[A-Za-z0-9_]*)=.*/\1/p') \
+                    CAGED_PASS_ENV $(printf '%s' "${CAGED_PASS_ENV:-}" | tr ':' ' '); do
+            case $name in ''|[0-9]*|*[!A-Za-z0-9_]*) continue ;; esac
+            set -- "$@" -e "$name"
+        done
+    fi
     if [ -n "$linux" ]; then
         # Files the launcher creates in state/ stay owned by the caller.
         socket_group=$(stat -c %g "$sock")

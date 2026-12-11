@@ -1,0 +1,41 @@
+# 把笼子里的 Claude 当作宿主的 `claude` 命令
+
+很多客户端（xopc、Orca、各种 GUI 和脚本）会直接启动 `claude` 可执行文件，通过参数、stdin/stdout 与它交互。`bin/claude` 让这些客户端启动的是笼子里的 Claude Code，而不是宿主上的：Claude 进程、登录凭证和会话数据都留在笼子里，访问 Anthropic 也经节点出去。
+
+## 接入
+
+任选一种：
+
+```bash
+# 1. 放在 PATH 最前面（会遮住宿主上的 claude）
+export PATH="$HOME/Projects/caged-claude/bin:$PATH"
+
+# 2. 链接到 PATH 中的某个目录
+ln -s ~/Projects/caged-claude/bin/claude ~/.local/bin/claude
+
+# 3. 只给某个客户端用：在它的 Claude 路径设置里填这个文件，例如 xopc
+export XOPC_CLAUDE_BIN=~/Projects/caged-claude/bin/claude
+```
+
+shell 的 `alias` 不够：GUI 客户端直接 spawn 可执行文件，不经过 shell。`bin/claude` 等同于 `./cage claude`，可以被链接，也可以从任何目录调用。
+
+## 和直接运行 claude 一样的地方
+
+| 行为 | 做法 |
+| --- | --- |
+| 当前目录 | 在调用方的目录里运行。workspace 按原路径挂载，所以路径、Git 和 Claude 的项目标识都不变 |
+| 环境变量 | 调用方的 `CLAUDE_*`、`ANTHROPIC_*`、`MCP_*`、`OTEL_*`、`DISABLE_*` 原样传入；`CLAUDE_CONFIG_DIR` 除外，笼子使用自己的 `/home/claude/.claude`。客户端自己的变量用 `CAGED_PASS_ENV` 列出，空格或冒号分隔，例如 `CAGED_PASS_ENV=XOPC_SESSION` |
+| 参数 | 原样传给 Claude。只有放在最前面的 `--instance`、`--app-settings` 由 `./cage` 读取，`--` 之后全部属于 Claude |
+| stdin/stdout | 不是终端时不分配 TTY，`--input-format stream-json` 这类管道协议按字节透传 |
+| 信号 | 客户端发给它的 SIGTERM、SIGINT、SIGHUP 会送到笼子里的 claude。`docker exec` 本身不转发信号，不处理的话取消任务后 claude 会留在笼子里继续运行 |
+| 退出码 | 与 claude 的退出码一致；被信号结束时为 128 + 信号编号 |
+
+终端里交互使用时不变：Ctrl+C 等按键经终端到达 Claude。
+
+## 仍然不同的地方
+
+- **目录必须在 workspace 里。** 不在时，客户端（非终端）调用会直接报错，避免 Claude 在另一个项目里工作；终端里会提示，并在默认目录启动。需要时把目录加到 `config/app.yaml` 的 `workspace`。
+- **宿主上的文件和服务。** 笼子只看得到 workspace。客户端如果把 `--mcp-config`、`--settings` 或图片写在宿主的临时目录（macOS 的 `/var/folders/...`），或者让 hooks、MCP 去调用宿主上的程序、宿主 `127.0.0.1` 的端口和 unix socket，这些在笼子里都不可用。这是隔离本身的边界。
+- **会话记录在笼子里。** 会话保存在笼子的 `/home/claude/.claude`，对应宿主的 `state/<实例>/claude`，而不是宿主的 `~/.claude`。直接读取 `~/.claude/projects` 来列出会话的客户端看不到它们。
+- **启动更慢。** 每次调用都要经过 launcher 容器，大约多 0.7 秒。
+- **SIGKILL 无法转发。** 客户端用 SIGKILL 结束它时，笼子里的 claude 只会看到 stdin 关闭。
