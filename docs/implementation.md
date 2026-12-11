@@ -119,7 +119,7 @@ rules: []
 
 启动后还会通过 mihomo 控制接口确认 `GLOBAL` 选择的是 `CAGED_NODE`。因此，项目快照中保留的原始规则、策略组选择和运行模式不会直接成为容器策略。更换节点通过 `--node` 完成；修改项目配置快照后需要重启容器读取，不做实时同步。
 
-支持 TCP 上 TLS 的独立节点：AnyTLS、Trojan、VLESS、VMess（后两者需 `tls: true`，含 Reality），以及 HTTP 代理（`tls` 可开可不开；不开时启动时警告明文，拨号器路由带 `plain`，只确认 TCP 可连），协议表在 `caged/shared/protocols.py`，启动器和网关共用。带有 `dialer-proxy` 的链式节点会被拒绝，避免只复制末端节点却遗漏前置链路。节点的 SNI、TLS 校验等参数沿用源配置，程序不自动改写其校验强度；只在 `server` 被换成固定 IP 时，为空的 TLS 名称字段（`sni` 或 `servername`，明文 HTTP 代理除外）和 `ws` 的 `Host` 头补上原域名。
+支持 TCP 上 TLS 的独立节点：AnyTLS、Trojan、VLESS、VMess（后两者需 `tls: true`，含 Reality），以及 HTTP 代理（`tls` 可开可不开；不开时启动时警告明文，拨号器路由带 `plain`，只确认 TCP 可连），协议表在 `caged/shared/protocols.py`，启动器和网关共用。带有 `dialer-proxy` 的链式节点拆成出口和前置两个节点：前置照常固定 IP、放行并交给拨号器，出口也固定为一个 IP，在网关里命名为 `CAGED_NODE` 并带 `dialer-proxy: CAGED_RELAY`（前置有多个 IP 时，`CAGED_RELAY` 为 fallback 组），因此 `GLOBAL`、DNS 和检查仍然只认 `CAGED_NODE`。`dialer-proxy` 必须指向同一文件中的独立节点，代理组、订阅和更长的链会被拒绝，而不是遗漏链路参数。节点的 SNI、TLS 校验等参数沿用源配置，程序不自动改写其校验强度；只在 `server` 被换成固定 IP 时，为空的 TLS 名称字段（`sni` 或 `servername`，明文 HTTP 代理除外）和 `ws` 的 `Host` 头补上原域名。
 
 ## 5. 网站流量如何到达代理
 

@@ -114,6 +114,12 @@ def main():
             raise RuntimeError('Invalid pinned node addresses')
     if protocols.problem(proxy):
         raise RuntimeError('Unsupported node transport')
+    # A chained node: proxy is its relay, and the node is dialed only inside the relay.
+    exit = payload.get('exit')
+    if exit is not None:
+        ipaddress.IPv4Address(exit['server'])
+        if protocols.problem(exit):
+            raise RuntimeError('Unsupported node transport')
     # Establish the deny policy before starting anything that can access the network.
     initialize()
     (ROOT / 'probe-mark').write_text(str(PROBE_MARK))
@@ -132,7 +138,7 @@ COMMIT
             ['iptables-save' if family == 'v4' else 'ip6tables-save']))
     secret = secrets.token_urlsafe(32)
     # Behind the dialer there is one endpoint; the dialer itself fails over between addresses.
-    config = make_config(proxy, secret, addresses if route['kind'] == 'direct' else None)
+    config = make_config(proxy, secret, addresses if route['kind'] == 'direct' else None, exit)
     config_file = ROOT / 'config.json'
     config_file.write_text(json.dumps(config))
     (ROOT / 'controller-secret').write_text(secret)

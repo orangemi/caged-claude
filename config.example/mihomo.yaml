@@ -15,8 +15,8 @@ proxies:
 
   # 链式节点示例（默认注释，不启用）：经前置节点连接出口节点，
   # 链路为 本机 → Hong Kong Relay → US Exit → 目标。决定链式的只有出口节点上的
-  # dialer-proxy，值为前置节点或代理组的名字。启动器目前会拒绝带 dialer-proxy 的节点，
-  # ./cage nodes 会标注 chained node。
+  # dialer-proxy。caged 要求它指向本文件中的一个节点（不能是代理组），且前置本身不再链式；
+  # 选择 US Exit 即可，./cage nodes 会显示 via Hong Kong Relay。
   # - name: "Hong Kong Relay"
   #   type: anytls
   #   server: hk.example.com

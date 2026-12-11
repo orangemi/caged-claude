@@ -1,4 +1,5 @@
 """Which nodes the cage can carry, and how a pinned node keeps its TLS name."""
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -74,9 +75,40 @@ class Loading(unittest.TestCase):
                             '"port": 443}, {"name": "fast", "type": "hysteria2", "server": "node.example", "port": 443}]}')
             self.assertEqual([(node['name'], node['unsupported']) for node in proxy.load_node(path)],
                              [('reality', None), ('fast', 'needs UDP to the node')])
-            self.assertEqual(proxy.load_node(path, 'reality')['type'], 'vless')
+            self.assertEqual(proxy.load_node(path, 'reality')[0]['type'], 'vless')
             with self.assertRaisesRegex(CageError, 'hysteria2 nodes need UDP'):
                 proxy.load_node(path, 'fast')
+
+
+class Chained(unittest.TestCase):
+    RELAY = {'name': 'hk', 'type': 'anytls', 'server': 'hk.example', 'port': 443, 'sni': 'hk.example'}
+    EXIT = {'name': 'vn', 'type': 'http', 'server': 'vn.example', 'port': 8080, 'username': 'u', 'password': 'p',
+            'dialer-proxy': 'hk'}
+
+    def load(self, *nodes, name=None):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'nodes.yaml'
+            path.write_text(json.dumps({'proxies': list(nodes), 'proxy-groups': [{'name': 'auto', 'type': 'url-test'}]}))
+            return proxy.load_node(path, name)
+
+    def test_a_node_behind_one_relay_is_split_into_the_node_and_its_relay(self):
+        node, relay = self.load(self.RELAY, self.EXIT, name='vn')
+        self.assertEqual(relay, self.RELAY)
+        self.assertNotIn('dialer-proxy', node)
+        self.assertEqual({**node, 'dialer-proxy': 'hk'}, self.EXIT)
+        listed = {item['name']: (item['relay'], item['unsupported']) for item in self.load(self.RELAY, self.EXIT)}
+        self.assertEqual(listed, {'hk': (None, None), 'vn': ('hk', None)})
+
+    def test_relays_that_cannot_carry_the_chain_say_why(self):
+        cases = [((self.RELAY, {**self.EXIT, 'dialer-proxy': 'auto'}), 'relay is not a node', 'proxy group'),
+                 (({**self.RELAY, 'dialer-proxy': 'vn'}, self.EXIT), 'relay is chained', 'one standalone relay'),
+                 (({**self.RELAY, 'type': 'hysteria2'}, self.EXIT), 'relay needs UDP to the node', "Its relay 'hk'"),
+                 ((self.RELAY, {**self.EXIT, 'type': 'ss'}), 'protocol not supported yet', 'ss nodes')]
+        for nodes, short, message in cases:
+            with self.subTest(short=short):
+                self.assertEqual({item['name']: item['unsupported'] for item in self.load(*nodes)}['vn'], short)
+                with self.assertRaisesRegex(CageError, message):
+                    self.load(*nodes, name='vn')
 
 
 if __name__ == '__main__':
