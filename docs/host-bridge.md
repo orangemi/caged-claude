@@ -65,6 +65,7 @@ ssh host / scp / rsync
 | `ssh_host_ed25519_key` | 桥专用的 host key，首次启用时生成，`600` |
 | `authorized_keys` | 只包含容器的客户端公钥 |
 | `sshd.log` | sshd 输出（`-E`），记录登录和会话 |
+| `desktop.env` | 最近一次 `./cage up` 时的 `DISPLAY`、`WAYLAND_DISPLAY`、`XAUTHORITY`、`XDG_RUNTIME_DIR`，供 Linux 宿主贴图（§4.2） |
 
 `sshd_config` 的要点：
 
@@ -80,6 +81,7 @@ PermitRootLogin no
 PermitTTY yes             # 支持交互式 shell
 AllowTcpForwarding yes    # 支持 ssh -L 访问宿主本机的服务（见 §7 第 2 条）
 X11Forwarding no
+SetEnv "CAGED_DESKTOP_ENV=<state.dir>/<实例>/bridge-host/desktop.env"   # 贴图用，见 §4.2
 LogLevel VERBOSE
 PidFile none
 ```
@@ -128,6 +130,7 @@ PidFile none
 | 访问内网里的 HTTP 服务 | `ssh -L 9000:internal.example:443 host`，之后在笼子里访问 `localhost:9000` |
 | 读取或复制宿主文件 | `scp host:~/notes.txt .`、`rsync -a host:~/data/ ./data/` |
 | 访问宿主本机的服务 | `ssh -L 8080:localhost:8080 host` |
+| 把宿主剪贴板里的图片贴给 Claude | 在 `./cage claude` 里按 Ctrl+V（§4.2） |
 
 `ssh -J host cloud-server` 时，到云服务器的那一跳由宿主发起，使用的是宿主的网络和宿主的 `~/.ssh` 配置，与笼子的代理出口无关。
 
@@ -135,6 +138,32 @@ PidFile none
 
 - **人在终端里使用：完全支持交互。** 在 `./cage shell` 里执行 `ssh host`，得到宿主上一个完整的交互式 shell：PTY、颜色、窗口大小变化，以及 `vim`、`htop`，都可以正常使用；也能在里面继续 `ssh` 到云服务器。单个交互程序可以用 `ssh -t host htop`。
 - **Claude 自己执行：使用一次性命令。** Claude Code 执行命令时没有终端，无法应答密码提示，也无法操作全屏程序。所以 Claude 应该使用 `ssh host '<命令>'`、`scp`、`rsync` 这类非交互形式。这是 Claude Code 执行命令方式的限制，与桥无关。宿主上的命令如果需要输入密码，应该事先在宿主上配置好，比如使用 ssh-agent 或免密码 sudo 规则。
+
+### 4.2 贴图：读取宿主剪贴板里的图片
+
+在 `./cage claude` 里按 Ctrl+V，可以把宿主剪贴板里的图片（例如截图）贴给 Claude，和在宿主上直接运行 Claude Code 一样。
+
+**原理**：Claude Code 在 Linux 上贴图时只做两次调用：`xclip -selection clipboard -o -t TARGETS` 列出剪贴板里的类型，有图片类型时再用 `xclip -selection clipboard -o -t image/png` 读出图片。容器没有图形界面，所以桥开启时，entrypoint 把 `/usr/local/bin/xclip` 写成一个替身，调用只读的 `/caged-runtime/caged/runtime/clipboard.py`。替身把 `clipboard_host.sh` 通过 `ssh caged-host sh -s` 交给宿主执行，宿主不需要安装任何东西。
+
+| 宿主 | 判断方式 | 读取方式 |
+| --- | --- | --- |
+| macOS | `uname -s` 为 Darwin | `osascript`：`clipboard info` 判断有没有图片，`«class PNGf»` 读出 PNG |
+| WSL | 内核版本（`/proc/sys/kernel/osrelease`）含 `microsoft` | Windows 剪贴板，经 `powershell.exe -Sta` 调用 `System.Windows.Forms.Clipboard`，以 base64 传回 |
+| Linux 桌面 | 其他 | 宿主的 `wl-paste`（Wayland）或 `xclip`（X11），需要宿主已安装 |
+
+各平台的细节：
+
+- **WSL**：桥的 sshd 会话使用自己的 PATH，不含 WSL 自动追加的 Windows 目录，所以找不到 `powershell.exe` 时会在 `/mnt/*/Windows/System32/WindowsPowerShell/v1.0/` 中查找。`/etc/wsl.conf` 关闭了 interop 时无法读取，替身报错说明原因。不使用 WSLg 的 `wl-paste`：它对文字可靠，对图片不可靠。`powershell.exe` 启动较慢，Claude Code 列类型的时限是 3 秒，所以列类型只做 `ContainsImage()`，读取图片放在第二次调用（时限 30 秒）。
+- **Linux 桌面**：sshd 会话没有 `DISPLAY` 和 `WAYLAND_DISPLAY`。`bridge.py start` 把 `./cage up` 时的这几个变量写进 `bridge-host/desktop.env`，sshd 用 `SetEnv CAGED_DESKTOP_ENV` 指向它；没有记录时，退回 `$XDG_RUNTIME_DIR/wayland-*` 和 `/tmp/.X11-unix/X0`。重新登录桌面后如果贴图失效，再执行一次 `./cage up`。没有图形界面的服务器没有剪贴板，贴图时什么也不发生。
+- **macOS**：桥的 ssh 会话能直接读写登录用户的剪贴板。
+
+范围与边界：
+
+- **只读取**。替身拒绝写入和 primary 选区。从 Claude Code 复制文字出去，由终端通过 OSC 52 完成，与桥无关。
+- **不覆盖用户自己装的 `xclip`**：替身带有固定的标记行，entrypoint 只创建、更新或删除带这个标记的文件。桥关闭时替身被删除，贴图随之不可用。
+- **权限不变**：读取宿主剪贴板本来就在桥的授权范围内（§7 第 1 条）。
+- **依赖 Claude Code 的调用方式**：上面两次调用是从 Claude Code 2.1.330 确认的。升级后如果贴图失效，先检查它是否改了调用方式。
+- **实测状态**：macOS（OrbStack）上已实测替身经桥识别剪贴板类型，读出真实截图尚未实测；WSL 和 Linux 桌面只有单元测试，尚未实机验证。
 
 ## 5. 配置与命令
 

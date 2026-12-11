@@ -76,6 +76,8 @@ ssh -J host aws-box               # 经宿主连接只有宿主能访问的机�
 
 宿主桥默认开启。**开启时，笼子里的任何进程都能以你的身份操作宿主。** 不需要时在 `config/app.yaml` 里写 `host_bridge: {enabled: false}`。
 
+**贴图**：宿主桥开启时，在 `./cage claude` 里按 Ctrl+V，可以把宿主剪贴板里的截图贴给 Claude。支持 macOS、WSL（Windows 剪贴板）和 Linux 桌面，宿主上不用另装东西（Linux 桌面需要已有 `wl-paste` 或 `xclip`）。原理和限制见 [宿主桥设计 §4.2](docs/host-bridge.md#42-贴图读取宿主剪贴板里的图片)。
+
 **换节点或出口国家**：`./cage down && ./cage up --node '🇯🇵 Japan 01' --expected-country JP`。
 
 **同时运行多个实例**：每个实例用不同的名字和 UI 端口，环境互不影响，例如 `./cage up --instance test --port 3003`。之后的命令都加上 `--instance test`。

@@ -46,5 +46,22 @@ EOF
 else
     rm -f "$client"
 fi
+# Clipboard image paste (docs/host-bridge.md §4.2): Claude Code reads a
+# pasted image with xclip; the stand-in fetches it from the host over the
+# bridge. Never replaces an xclip the user installed there themselves.
+shim=/usr/local/bin/xclip
+marker='# caged-claude clipboard stand-in'
+ours() { [[ -f $shim && ! -L $shim ]] && grep -qxF "$marker" "$shim"; }
+if [[ -f $client ]]; then
+    if ours || [[ ! -e $shim && ! -L $shim ]]; then
+        mkdir -p "${shim%/*}"
+        printf '#!/bin/sh\n%s\nexec /usr/bin/python3 /caged-runtime/caged/runtime/clipboard.py "$@"\n' \
+            "$marker" > "$shim.tmp"
+        chmod 755 "$shim.tmp"
+        mv "$shim.tmp" "$shim"
+    fi
+elif ours; then
+    rm -f "$shim"
+fi
 printf 'ready\n' > /run/caged-claude-ready
 exec gosu "$PUID:$PGID" "$@"
