@@ -1,8 +1,8 @@
-"""Open Bash, or run a command, inside an already-running managed container."""
+"""Open the login shell, or run a command, inside an already-running managed container."""
 import argparse
 import sys
 from .config import resolve
-from .enter import exec_command, settings_flags, target
+from .enter import exec_command, login_shell, settings_flags, target
 
 
 def command(argv=None, tty=None):
@@ -18,6 +18,6 @@ def command(argv=None, tty=None):
     options = parser.parse_args(argv[:separator])
     args = resolve(['status', *settings_flags(options)])
     current = target(args.instance, options.container)
-    default_shell = ['sh'] if options.container == 'network' else ['bash', '-l']
+    default_shell = ['sh'] if options.container == 'network' else login_shell()
     return exec_command(current, arguments or default_shell,
                         root=options.root or options.container == 'network', tty=tty)

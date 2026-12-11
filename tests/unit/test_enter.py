@@ -1,9 +1,13 @@
 """Container entry respects role, actual UID/GID and network ownership."""
 import copy
+import os
+from pathlib import Path
+import subprocess
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
-from caged.host import docker as engine, shell
+from caged.host import claude, docker as engine, enter, shell
 from caged.host.errors import CageError
 from caged.host.paths import ROOT, LABEL
 
@@ -19,11 +23,32 @@ class ContainerEntry(unittest.TestCase):
         self.resolver.start()
         self.addCleanup(self.resolver.stop)
 
-    def test_bash_uses_the_running_app_identity_and_allocates_a_terminal(self):
-        with patch.object(engine, 'inspect', side_effect=[self.client, self.gateway]) as inspect:
+    def test_login_shell_uses_the_running_app_identity_and_allocates_a_terminal(self):
+        with patch.object(engine, 'inspect', side_effect=[self.client, self.gateway]) as inspect, \
+                patch.dict(os.environ, {}, clear=True):
             result = shell.command([], tty=True)
         self.assertEqual([call.args[0] for call in inspect.call_args_list], ['fixture-claude', 'fixture-network'])
-        self.assertEqual(result, ['docker', 'exec', '-i', '-t', '--user', '2101:3101', 'client-id', 'bash', '-l'])
+        self.assertEqual(result, ['docker', 'exec', '-i', '-t', '--user', '2101:3101', 'client-id', *enter.login_shell()])
+
+    def test_a_terminal_carries_the_host_terminal_description(self):
+        host = {'TERM': 'xterm-256color', 'COLORTERM': 'truecolor', 'TERM_PROGRAM': 'iTerm.app',
+                'TERM_PROGRAM_VERSION': '', 'LANG': 'C'}
+        with patch.object(engine, 'inspect', side_effect=[self.client, self.gateway]), patch.dict(os.environ, host, clear=True):
+            result = shell.command([], tty=True)
+        self.assertEqual(result[:10], ['docker', 'exec', '-i', '-t', '-e', 'TERM=xterm-256color', '-e', 'COLORTERM=truecolor',
+                                       '-e', 'TERM_PROGRAM=iTerm.app'])
+        self.assertNotIn('TERM_PROGRAM_VERSION=', ' '.join(result))  # empty values are not forwarded
+        self.assertNotIn('LANG=C', result)
+        with patch.object(engine, 'inspect', side_effect=[self.client, self.gateway]), patch.dict(os.environ, host, clear=True):
+            result = shell.command(['--', 'id'], tty=False)
+        self.assertFalse(any(item.startswith('TERM') for item in result))  # no terminal, nothing to describe
+
+    def test_claude_runs_directly_with_shell_set_to_the_login_shell(self):
+        with patch.object(engine, 'inspect', side_effect=[self.client, self.gateway]), \
+                patch.object(claude, 'resolve', return_value=SimpleNamespace(instance='fixture')):
+            result = claude.command(['-p', '$(touch /tmp/should-not-run)'], tty=False)
+        self.assertEqual(result[-3:], ['claude', '-p', '$(touch /tmp/should-not-run)'])
+        self.assertEqual(result[result.index('client-id') + 1:-3], ['sh', '-c', enter.FIND_LOGIN_SHELL + 'exec "$@"', 'sh'])
 
     def test_browser_role_and_command_arguments_are_forwarded_without_shell_expansion(self):
         arguments = ['printf', '%s', '$(touch /tmp/should-not-run)', '--instance', 'literal-value']
@@ -66,6 +91,34 @@ class ContainerEntry(unittest.TestCase):
         with patch.object(engine, 'inspect', return_value=self.client):
             with self.assertRaisesRegex(CageError, 'not running'):
                 shell.command([])
+
+
+class LoginShell(unittest.TestCase):
+    """The shell snippet itself, with getent faked on PATH."""
+
+    def test_login_shell_and_shell_variable(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            (folder / 'getent').write_text(f'#!/bin/sh\necho "alice:x:2101:3101::/home/alice:{folder}/fishy"\n')
+            (folder / 'fishy').write_text('#!/bin/sh\necho "fishy $*"\n')
+            for name in ('getent', 'fishy'):
+                (folder / name).chmod(0o755)
+            env = {'PATH': f'{folder}:/usr/bin:/bin'}
+            opened = subprocess.run(enter.login_shell(), capture_output=True, text=True, env=env, timeout=10)
+            self.assertEqual(opened.stdout, 'fishy -l\n')
+            direct = subprocess.run(enter.with_login_shell(['sh', '-c', 'printf "%s|%s" "$SHELL" "$1"', 'x', '$(id)']),
+                                    capture_output=True, text=True, env=env, timeout=10)
+            self.assertEqual(direct.stdout, f'{folder}/fishy|$(id)')
+
+    def test_falls_back_to_bash_when_the_passwd_shell_is_missing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            (folder / 'getent').write_text('#!/bin/sh\necho "alice:x:2101:3101::/home/alice:/no/such/zsh"\n')
+            (folder / 'getent').chmod(0o755)
+            env = {'PATH': f'{folder}:/usr/bin:/bin'}
+            result = subprocess.run(enter.with_login_shell(['sh', '-c', 'printf %s "$SHELL"']),
+                                    capture_output=True, text=True, env=env, timeout=10)
+            self.assertIn(result.stdout, ('/usr/bin/bash', '/bin/bash', '/bin/sh'))
 
 
 if __name__ == '__main__':

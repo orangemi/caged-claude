@@ -47,7 +47,7 @@ workspace:                      # 要交给 Claude 的项目目录，按原路�
 | `./cage up` / `./cage down` | 启动 / 停止。停止不会丢失任何状态 |
 | `./cage status` | 查看容器、网络许可和宿主桥的状态 |
 | `./cage claude [参数...]` | 运行 Claude Code，参数原样传给 Claude，例如 `./cage claude -p '问题'` |
-| `./cage shell [-- 命令]` | 进入 Claude 容器的 shell，或执行一条命令；`--root` 以 root 身份进入 |
+| `./cage shell [-- 命令]` | 进入 Claude 容器的 shell（容器里的登录 shell，可在笼子里用 `chsh` 修改），或执行一条命令；`--root` 以 root 身份进入 |
 | `./cage logs [-f]` | 查看网关日志，包括持续检查和断网原因 |
 | `./cage pause` / `./cage resume` | 立即断开公网 / 重新检查后恢复 |
 | `./cage help` | 查看全部命令；`./cage <命令> --help` 查看某个命令的选项 |
