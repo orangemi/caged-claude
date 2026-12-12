@@ -48,7 +48,7 @@ class Plugin(unittest.TestCase):
 FAKE_SERVER = r"""
 import json, os, sys
 tools = ['browser_navigate', 'browser_snapshot', 'browser_run_code_unsafe', 'browser_evaluate',
-         'browser_file_upload', 'browser_some_future_tool']
+         'browser_file_upload', 'browser_drop', 'browser_tabs', 'browser_some_future_tool']
 for line in sys.stdin:
     message = json.loads(line)
     with open(os.environ['CALLS'], 'a') as calls:
@@ -88,7 +88,8 @@ class Allowlist(unittest.TestCase):
     def test_the_tool_list_keeps_only_browsing_tools_and_new_tools_stay_out(self):
         answers, _ = self.exchange([{'id': 1, 'method': 'tools/list'}])
         names = [tool['name'] for tool in answers[1]['result']['tools']]
-        self.assertEqual(names, ['browser_navigate', 'browser_snapshot', 'browser_file_upload'])
+        self.assertEqual(names, ['browser_navigate', 'browser_snapshot', 'browser_file_upload', 'browser_drop',
+                                 'browser_tabs'])
 
     def test_other_tools_are_refused_here_and_never_reach_the_server(self):
         answers, received = self.exchange([self.call(1, 'browser_run_code_unsafe', code='x'),
@@ -120,6 +121,34 @@ class Allowlist(unittest.TestCase):
         self.assertNotIn('isError', answers[5]['result'])  # no paths cancels the file chooser
         self.assertEqual([message['id'] for message in received], [1, 4, 5])
         self.assertEqual(without, [])  # no workspace configured: nothing can be uploaded
+
+    def test_a_drop_hands_over_only_workspace_files_but_any_data(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = Path(temporary).resolve() / 'work'
+            workspace.mkdir()
+            (workspace / 'image.png').write_text('x')
+            answers, received = self.exchange([
+                self.call(1, 'browser_drop', ref='e1', paths=['/home/claude/.ssh/id_ed25519']),
+                self.call(2, 'browser_drop', ref='e1', paths=[str(workspace / 'image.png')]),
+                self.call(3, 'browser_drop', ref='e1', data={'text/plain': 'hello'})], workspaces=str(workspace))
+        self.assertIn('only files inside a workspace', answers[1]['result']['content'][0]['text'])
+        self.assertEqual([message['id'] for message in received], [2, 3])
+
+    def test_pages_open_only_over_http_https_or_blank(self):
+        refused = ['file:///etc/passwd', 'FILE:///C:/Users/me/.ssh/id_rsa', 'javascript:alert(1)',
+                   'chrome://settings', 'chrome-extension://abc/page.html', 'view-source:https://x.example',
+                   'data:text/html,<script>1</script>', 'example.com']
+        allowed = ['https://example.com', 'http://127.0.0.1:3000/app', 'about:blank']
+        requests = [self.call(number, 'browser_navigate', url=url) for number, url in enumerate(refused + allowed, 1)]
+        requests.append(self.call(100, 'browser_tabs', action='new', url='file:///etc/passwd'))
+        requests.append(self.call(101, 'browser_tabs', action='list'))
+        answers, received = self.exchange(requests)
+        for number, url in enumerate(refused, 1):
+            with self.subTest(url=url):
+                self.assertIn('only http and https pages', answers[number]['result']['content'][0]['text'])
+        self.assertTrue(answers[100]['result']['isError'])
+        self.assertEqual([message['params']['arguments'].get('url') for message in received],
+                         allowed + [None])
 
     def test_the_tunnels_of_a_session_stop_with_the_server(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -225,6 +254,22 @@ class Opener(unittest.TestCase):
                 result, ssh, _, pids = self.open(url)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual((ssh, pids), ([], []))
+
+
+class MacHost(unittest.TestCase):
+    def test_macos_opens_the_page_in_the_profile_even_when_chrome_runs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            (folder / 'uname').write_text('#!/bin/sh\necho Darwin\n')
+            (folder / 'open').write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$OUT"\n')
+            for name in ('uname', 'open'):
+                (folder / name).chmod(0o755)
+            subprocess.run(['sh', '-s', '--', 'chrome-extension://x/connect.html', '--profile-directory=Profile 1'],
+                           input=(PLUGIN / 'bin' / 'host-open-chrome.sh').read_text(), text=True, timeout=10,
+                           check=True, env={'PATH': f'{folder}:/usr/bin:/bin', 'OUT': str(folder / 'out')})
+            self.assertEqual((folder / 'out').read_text().splitlines(),
+                             ['-na', 'Google Chrome', '--args', '--profile-directory=Profile 1',
+                              'chrome-extension://x/connect.html'])
 
 
 @unittest.skipIf('microsoft' in Path('/proc/version').read_text().lower(), 'takes the WSL branch on a WSL kernel')

@@ -4,7 +4,13 @@
 set -eu
 url=$1
 shift
-if grep -qi microsoft /proc/version 2>/dev/null; then
+if [ "$(uname -s)" = Darwin ]; then
+    # -n starts Chrome again even when it runs: the new process hands its
+    # arguments, the profile included, to the running one. Without -n, --args
+    # is dropped when Chrome is already open and the page lands in whichever
+    # profile was used last.
+    open -na "Google Chrome" --args "$@" "$url"
+elif grep -qi microsoft /proc/version 2>/dev/null; then
     # WSL: the user's Chrome is the Windows one. Start it from its own drive,
     # or Windows programs complain about the WSL directory as a UNC path.
     for chrome in "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe" \
@@ -14,8 +20,6 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
     [ -f "$chrome" ] || { echo "Chrome not found under C:\\Program Files" >&2; exit 1; }
     cd /mnt/c
     "$chrome" "$@" "$url" >/dev/null 2>&1 &
-elif [ "$(uname -s)" = Darwin ]; then
-    open -a "Google Chrome" "$url"
 else
     # Linux desktop: an sshd session has no DISPLAY; the host bridge records the
     # desktop session ./cage up ran in (CAGED_DESKTOP_ENV, docs/host-bridge.md).

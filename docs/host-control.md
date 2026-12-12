@@ -130,13 +130,13 @@ sequenceDiagram
 
 ### 5.3 浏览器工具白名单
 
-两种模式（`cage`、`host`）使用同一套白名单，默认拒绝，升级 Playwright 时新增的工具需要人工审核才加入。
+两种模式（`cage`、`host`）使用同一套白名单，默认拒绝，升级 Playwright 时新增的工具需要人工审核才加入。放行的工具还要检查参数：任何 `paths` 参数只能指向 workspace 里的文件（上传和拖放都会把本地文件交给网页）；页面地址只接受 `http`、`https` 和 `about:blank`，拒绝 `file:`、`javascript:` 和浏览器自身的页面。
 
 | 保留 | 去掉 |
 | --- | --- |
 | 导航、后退、`browser_snapshot`、`browser_find`、截图、标签管理、等待 | `browser_run_code_unsafe`（执行任意代码） |
 | 点击、悬停、拖拽、输入、按键、填表、选择、处理弹窗、控制台消息 | `browser_evaluate`（在已登录网站执行任意 JS） |
-| 上传文件（只限 workspace 里的路径） | `browser_network_request(s)`（请求头、Cookie 等敏感数据） |
+| 上传、拖放文件（只限 workspace 里的路径） | `browser_network_request(s)`（请求头、Cookie 等敏感数据） |
 | | `browser_close`、`browser_resize`、`browser_emulate_media`（改变浏览器本身） |
 
 ## 6. 桌面控制

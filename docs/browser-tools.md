@@ -35,7 +35,12 @@ claude:
 | --- | --- |
 | 导航、后退、读页面（`browser_snapshot`、`browser_find`）、截图、标签管理、等待 | 执行代码：`browser_run_code_unsafe`、`browser_evaluate` |
 | 点击、悬停、拖拽、输入、按键、填表、选择、处理弹窗、控制台消息 | 网络数据：`browser_network_request(s)` |
-| 上传文件，只限 workspace 里的文件（按真实路径判断，符号链接绕不出去） | 改变浏览器本身：`browser_close`、`browser_resize`、`browser_emulate_media` 等 |
+| 上传、拖放文件，只限 workspace 里的文件 | 改变浏览器本身：`browser_close`、`browser_resize`、`browser_emulate_media` 等 |
+
+放行的工具还要过两条参数检查：
+
+- **文件**：任何工具的 `paths` 参数（上传、拖放）只能指向 workspace 里的文件，按真实路径判断，符号链接绕不出去。
+- **地址**：打开页面和新开标签只接受 `http`、`https` 和 `about:blank`；`file:`（读本地文件）、`javascript:`（在页面里执行代码）、`chrome:` 等浏览器自身的页面一律拒绝。笼子里的开发服务器 `http://127.0.0.1:端口` 不受影响。
 
 白名单之外的工具不会出现在 Claude 的工具列表里，直接调用也会被拒绝；升级 Playwright 后新增的工具默认也被拒绝，审核后才加入。它防的是 Claude 被网页内容诱导去做浏览之外的事；开着宿主桥时，笼子里的程序本来就能 `ssh host`，白名单不是针对这一点的边界。
 

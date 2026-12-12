@@ -20,10 +20,12 @@ echo "$CAGED_BROWSER"
 Either way the browser is signed in to the user's real accounts.
 
 The tools only browse: navigate, read (`browser_snapshot`, `browser_find`),
-click, type, fill forms, take screenshots, manage your tabs, upload a file
-from a workspace. Tools that run code or scripts in the page, read network
+click, type, fill forms, take screenshots, manage your tabs, upload or drop a
+file from a workspace. Tools that run code or scripts in the page, read network
 traffic, or change the browser itself are not offered, and calling one is
-refused.
+refused. Only `http`, `https` and `about:blank` pages open: not `file:`,
+`javascript:`, `chrome:` or other browser pages. To read a local file, read it
+from your shell instead.
 
 ## The user is watching
 
@@ -83,9 +85,9 @@ signed-in sessions, so a page that steers you can act as them.
   sees the workspaces at the same paths you do.
 - `host`: downloads land in the user's own download folder on the host. Ask
   before reading it, and copy only the file you need with `scp host:<path> .`.
-- To upload, use `browser_file_upload` with a file in a workspace; files
-  anywhere else are refused. Ask before uploading anything the user did not
-  name.
+- To upload, use `browser_file_upload` (or `browser_drop`) with a file in a
+  workspace; files anywhere else are refused. Ask before uploading anything
+  the user did not name.
 
 ## Web apps you run in the cage
 

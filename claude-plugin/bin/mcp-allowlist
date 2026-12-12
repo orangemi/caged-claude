@@ -8,8 +8,12 @@ Sits between Claude and the browser's MCP server (docs/browser-tools.md):
 - tools/list answers keep only the tools in ALLOWED, so Claude never sees the rest;
 - tools/call for any other tool is answered here with an error and never reaches
   the server. Tools a newer server adds stay blocked until they are reviewed;
-- browser_file_upload is allowed only for files inside a workspace
-  (CAGED_WORKSPACES, colon-separated), resolved through symlinks.
+- a `paths` argument, on any tool (browser_file_upload, browser_drop, ...),
+  may name only files inside a workspace (CAGED_WORKSPACES, colon-separated),
+  resolved through symlinks;
+- a `url` argument (browser_navigate, browser_tabs) must be http, https or
+  about:blank: file: would read local files, javascript: would run code in
+  the page, chrome: would reach the browser's own settings.
 
 When the server exits, the SSH tunnels its connect-page opener recorded in
 CAGED_BROWSER_SESSION are stopped with it.
@@ -34,7 +38,8 @@ ALLOWED = frozenset({
     'browser_press_key', 'browser_fill_form', 'browser_select_option', 'browser_handle_dialog',
     'browser_console_messages', 'browser_file_upload',
 })
-UPLOAD = 'browser_file_upload'
+# Navigation targets; a local web app in the cage is http://127.0.0.1:<port>.
+SCHEMES = ('http', 'https')
 
 
 def workspaces(environ):
@@ -46,17 +51,25 @@ def refusal(name, arguments, roots):
     if name not in ALLOWED:
         return (f'The tool {name} is not available here: the browser tools only browse '
                 '(docs/browser-tools.md).')
-    if name == UPLOAD:
-        paths = arguments.get('paths') if isinstance(arguments, dict) else None
-        if paths is None:
-            return None  # no paths cancels the file chooser
+    if not isinstance(arguments, dict):
+        return None
+    paths = arguments.get('paths')
+    if paths is not None:  # no paths cancels a file chooser
         if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
-            return 'browser_file_upload needs a list of file paths.'
+            return f'{name} needs a list of file paths.'
         for path in paths:
             real = os.path.realpath(path)
             if not any(real == root or real.startswith(root.rstrip('/') + '/') for root in roots):
-                return (f'Uploading {path} is refused: only files inside a workspace can be uploaded '
-                        f'({", ".join(roots) or "none is configured"}).')
+                return (f'Handing {path} to the page is refused: only files inside a workspace can be '
+                        f'uploaded or dropped ({", ".join(roots) or "none is configured"}).')
+    url = arguments.get('url')
+    if url is not None:
+        if not isinstance(url, str):
+            return f'{name} needs a URL.'
+        scheme = url.split(':', 1)[0].strip().lower() if ':' in url else ''
+        if url.strip() != 'about:blank' and scheme not in SCHEMES:
+            return (f'Opening {url[:80]} is refused: only http and https pages (and about:blank) can be '
+                    'opened, not local files, scripts or the browser\'s own pages.')
     return None
 
 
