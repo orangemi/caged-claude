@@ -1,4 +1,5 @@
 """`./cage claude` behaves like the host's own claude for clients that spawn it."""
+import json
 import os
 from pathlib import Path
 import signal
@@ -175,6 +176,71 @@ class Script(unittest.TestCase):
         self.assertEqual(line.count('-e HOME '), 1)  # the launcher's own, not a second one
         self.assertIn('-e XOPC_SESSION ', line)
 
+
+
+class InstallWindowsShim(unittest.TestCase):
+    """./cage install-windows-shim builds claude.exe and points claude.json at bin/claude in WSL."""
+
+    def run_cage(self, *argv, env=None):
+        temporary = tempfile.TemporaryDirectory(prefix='cg')
+        self.addCleanup(temporary.cleanup)
+        folder = Path(temporary.name)
+        drive = folder / 'c'
+        (drive / 'Users' / 'me').mkdir(parents=True)
+        stubs = {
+            # Write the "binary" into the /out mount, as go build would.
+            'docker': r'''#!/bin/sh
+for a; do case $a in *dst=/out) out=${a#*src=}; out=${out%%,dst=/out} ;; esac; done
+echo exe > "$out/claude.exe"
+''',
+            # C:\x is DRIVE/x; Windows names / after the distribution.
+            'wslpath': r'''#!/bin/sh
+case $1 in
+    -u) printf '%s\n' "$2" | sed 's#^C:#DRIVE#; s#\\#/#g' ;;
+    -w) if [ "$2" = / ]; then printf '%s\n' '\\wsl.localhost\Debian\'; else printf 'W:%s\n' "$2"; fi ;;
+esac
+'''.replace('DRIVE', str(drive)),
+            'cmd.exe': r'''#!/bin/sh
+printf 'C:\\Users\\me\r\n'
+''',
+        }
+        for name, text in stubs.items():
+            (folder / name).write_text(text)
+            (folder / name).chmod(0o755)
+        base = {'PATH': f'{folder}:/usr/bin:/bin', 'HOME': str(folder), 'CAGED_HOST_WSL': '1'}
+        result = subprocess.run(['sh', str(ROOT / 'cage'), 'install-windows-shim', *argv], env={**base, **(env or {})},
+                                cwd=folder, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+        self.addCleanup(lambda: (ROOT / 'state' / '.windows' / 'claude.exe').unlink(missing_ok=True))
+        return result, drive
+
+    def test_the_default_folder_gets_the_exe_and_a_config_for_bin_claude(self):
+        result, drive = self.run_cage(env={'WSL_DISTRO_NAME': 'Ubuntu "24"'})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        target = drive / 'Users' / 'me' / '.caged-claude' / 'bin'
+        self.assertEqual((target / 'claude.exe').read_text(), 'exe\n')
+        config = json.loads((target / 'claude.json').read_text())
+        self.assertEqual(config['command'], ['wsl.exe', '-d', 'Ubuntu "24"', '--cd', '{wslcwd}', '-e',
+                                             str(ROOT / 'bin' / 'claude')])
+        self.assertIn('workspace', result.stdout)
+
+    def test_without_wsl_distro_name_the_distribution_comes_from_wslpath(self):
+        # ssh sessions into WSL do not set WSL_DISTRO_NAME.
+        result, drive = self.run_cage('--dir', 'C:\\tools')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = json.loads((drive / 'tools' / 'claude.json').read_text())
+        self.assertEqual(config['command'][:3], ['wsl.exe', '-d', 'Debian'])
+
+    def test_folder_instance_and_distribution_can_be_chosen(self):
+        result, drive = self.run_cage('--dir', 'C:\\tools', '--instance', 'work', '--distro', 'Debian')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = json.loads((drive / 'tools' / 'claude.json').read_text())
+        self.assertEqual(config['command'][1:3], ['-d', 'Debian'])
+        self.assertEqual(config['command'][-2:], ['--instance', 'work'])
+
+    def test_it_refuses_outside_wsl_and_unknown_options(self):
+        result, _ = self.run_cage('--bogus')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('unknown install-windows-shim option', result.stderr)
 
 class Signals(unittest.TestCase):
     """The recorded PID is what a forwarded signal reaches, as a real shell runs it."""

@@ -23,6 +23,10 @@ Run
                             (e.g. --node 'SG 01', --port 3003, --workspace DIR)
   status                    Show containers and the network permit
   claude [args...]          Run Claude Code in the running container
+                            (bin/claude is the same, for clients that spawn claude)
+  install-windows-shim [--dir D]
+                            In WSL: install claude.exe for Windows clients (it runs
+                            bin/claude in WSL; this command only builds and copies it)
   shell [claude|browser|network] [--root] [-- command...]
                             Open a shell (default: claude) or run one command
   logs [network|browser|claude] [-f] [-n LINES]
@@ -303,9 +307,93 @@ bridge_after() {  # bridge_after PLAN: start or stop the host bridge listener on
     fi
 }
 
+json_string() {  # json_string VALUE: VALUE as a JSON string
+    printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+}
+
+# `./cage install-windows-shim` (windows/, docs/claude-cli.md): installs a claude.exe that a
+# Windows client can start in place of claude. It runs bin/claude in this WSL
+# distribution, so Claude still runs in the cage.
+install_windows_shim() {
+    dest= instance= distro=${WSL_DISTRO_NAME:-}
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --dir) [ $# -ge 2 ] || fail '--dir needs a folder'; dest=$2; shift 2 ;;
+            --dir=*) dest=${1#--dir=}; shift ;;
+            --instance) [ $# -ge 2 ] || fail '--instance needs a name'; instance=$2; shift 2 ;;
+            --instance=*) instance=${1#--instance=}; shift ;;
+            --distro) [ $# -ge 2 ] || fail '--distro needs a name'; distro=$2; shift 2 ;;
+            --distro=*) distro=${1#--distro=}; shift ;;
+            -h|--help)
+                cat <<'EOF'
+Usage: ./cage install-windows-shim [--dir WINDOWS_FOLDER] [--instance NAME] [--distro NAME]
+
+Install claude.exe for Windows clients (xopc, Orca, ...): build it, copy it to
+the folder and write claude.json beside it. It starts nothing; the client starts
+claude.exe, which runs bin/claude in this WSL distribution.
+Set the client's Claude path to it, or put the folder on PATH.
+Run it in WSL. Default folder: %USERPROFILE%\.caged-claude\bin
+EOF
+                return 0 ;;
+            *) fail "unknown install-windows-shim option: $1" ;;
+        esac
+    done
+    [ "${CAGED_HOST_WSL:-}" = 1 ] || grep -qi microsoft /proc/version 2>/dev/null \
+        || fail 'install-windows-shim runs in WSL: it is for clients on the Windows side'
+    command -v wslpath >/dev/null 2>&1 || fail 'wslpath not found; is this WSL?'
+    if [ -z "$distro" ]; then
+        # Not set in every session (ssh, for one); / is \\wsl.localhost\<distro>\ to Windows.
+        distro=$(wslpath -w / 2>/dev/null | sed -n 's#^\\\\wsl[^\\]*\\\([^\\]*\)\\*$#\1#p') || distro=
+    fi
+    if [ -z "$dest" ]; then
+        # Windows programs are on PATH only when WSL appends it, which ssh sessions skip.
+        cmd=$(command -v cmd.exe 2>/dev/null) || cmd=/mnt/c/Windows/System32/cmd.exe
+        # From a WSL folder cmd.exe would warn about UNC paths; start it from a drive.
+        profile=$(cd /mnt/c 2>/dev/null || true; "$cmd" /d /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r') || profile=
+        case $profile in [A-Za-z]:*) ;; *) fail 'cannot find the Windows user folder; pass --dir' ;; esac
+        dest="$profile\\.caged-claude\\bin"
+    fi
+    case $dest in
+        [A-Za-z]:*|\\\\*) target=$(wslpath -u "$dest") ;;
+        *) target=$dest; dest=$(wslpath -w "$dest" 2>/dev/null) || fail "not a Windows folder: $target" ;;
+    esac
+    case $(uname -m) in
+        arm64|aarch64) goarch=arm64 ;;
+        x86_64|amd64) goarch=amd64 ;;
+        *) fail "unsupported architecture: $(uname -m)" ;;
+    esac
+    dir=$root/state/.windows
+    mkdir -p "$dir" "$target"
+    printf 'Building claude.exe for Windows (%s)\n' "$goarch"
+    if ! docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/go-cache \
+            -e GOTOOLCHAIN=local -e CGO_ENABLED=0 -e GOOS=windows -e "GOARCH=$goarch" \
+            --mount "type=bind,src=$root/windows,dst=/src,readonly" --mount "type=bind,src=$dir,dst=/out" \
+            -w /src "$DIALER_BUILDER" go build -trimpath -ldflags=-s -o /out/claude.exe . >"$dir/build.log" 2>&1; then
+        tail -n 20 "$dir/build.log" >&2
+        fail 'could not build claude.exe'
+    fi
+    # Windows will not overwrite a running program, but it will rename one.
+    if ! cp "$dir/claude.exe" "$target/claude.exe" 2>/dev/null; then
+        mv -f "$target/claude.exe" "$target/claude.exe.old" 2>/dev/null \
+            || fail "$dest\\claude.exe is in use; close the clients using it and try again"
+        cp "$dir/claude.exe" "$target/claude.exe"
+    fi
+    command='"wsl.exe"'
+    [ -n "$distro" ] && command="$command, \"-d\", $(json_string "$distro")"
+    command="$command, \"--cd\", \"{wslcwd}\", \"-e\", $(json_string "$root/bin/claude")"
+    [ -n "$instance" ] && command="$command, \"--instance\", $(json_string "$instance")"
+    printf '{\n  "command": [%s]\n}\n' "$command" >"$target/claude.json"
+    printf 'Wrote %s\\claude.exe and claude.json\n' "$dest"
+    [ -n "$distro" ] || printf 'Note: could not tell this distribution'\''s name, so the default one is used; --distro pins one.\n'
+    printf 'Set the client'\''s Claude path to %s\\claude.exe.\n' "$dest"
+    printf 'Its working directory must be inside a workspace, as for bin/claude; Windows folders\n'
+    printf 'are not, unless a workspace covers them (e.g. /mnt/c/Users/<you>).\n'
+}
+
 case ${1:-help} in
     help|-h|--help) usage; exit 0 ;;
     init) shift; init "$@"; exit 0 ;;
+    install-windows-shim) shift; install_windows_shim "$@"; exit 0 ;;
 esac
 
 runner=exec
