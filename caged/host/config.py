@@ -43,8 +43,6 @@ DEFAULTS = {
     # None means <state.dir>/<instance>/claude.
     'claude_config_dir': None,
     'claude_sudo': True,
-    # None: a call from outside every workspace is refused.
-    'claude_client_dir': None,
     'state_dir': str(ROOT / 'state'),
     'state_backend': 'auto',  # image on macOS (no Linux ownership on host folders), dir elsewhere
     'state_size': '64g',  # image backend: apparent size of a new, sparse image
@@ -90,7 +88,6 @@ FIELDS = {
     'workspace': ('workspace', 'WORKSPACE'),
     'claude_config_dir': ('claude.config_dir', 'CLAUDE_CONFIG_DIR'),
     'claude_sudo': ('claude.sudo', 'CLAUDE_SUDO'),
-    'claude_client_dir': ('claude.client_dir', 'CLAUDE_CLIENT_DIR'),
     'state_dir': ('state.dir', 'STATE_DIR'),
     'state_backend': ('state.backend', 'STATE_BACKEND'),
     'state_size': ('state.size', 'STATE_SIZE'),
@@ -337,20 +334,6 @@ def resolve(argv=None, environ=None):
         if folder not in args.workspace:
             args.workspace.append(folder)
     args.claude_sudo = boolean(args.claude_sudo, 'claude.sudo')
-    if args.claude_client_dir is not None:
-        # Where `./cage claude` starts when called from outside every workspace,
-        # e.g. a client's health check from the system temp directory.
-        value = args.claude_client_dir
-        if not isinstance(value, (str, Path)) or not str(value).strip():
-            raise ConfigError('claude.client_dir must be a directory path')
-        folder = Path(value).expanduser()
-        base = args.settings.parent if args.sources['claude_client_dir'] == 'config' else Path.cwd()
-        folder = (folder if folder.is_absolute() else base / folder).resolve()
-        if not any(folder == workspace or workspace in folder.parents for workspace in args.workspace):
-            raise ConfigError('claude.client_dir must be inside a workspace: ' + str(folder))
-        if not folder.is_dir():
-            raise ConfigError('claude.client_dir does not exist: ' + str(folder))
-        args.claude_client_dir = str(folder)
     args.host_bridge = boolean(args.host_bridge, 'host_bridge.enabled')
     if args.host_bridge_user is None:
         args.host_bridge_user = env.get('CAGED_HOST_USER') or getpass.getuser()

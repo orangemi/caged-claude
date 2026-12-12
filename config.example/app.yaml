@@ -49,8 +49,6 @@ browser:
 # claude:
 #   config_dir: ../state/caged-claude/claude/profile  # 可用该实例 claude/ 下的子目录。
 #   sudo: true                      # 默认 true：claude-user 可免密码 sudo；false 时只能从宿主 ./cage shell --root。
-#   client_dir: ~/Projects/claude-clients  # 默认不设置。bin/claude 在 workspace 之外被调用时（客户端的健康检查、
-#                                   # Windows 客户端）改在这里运行，须在某个 workspace 内；不设置时报错退出。
 
 # 可选。宿主桥：笼子里 `ssh host` 回到本机，默认开启。开启时笼子里的任何进程都能以你的身份在宿主上执行命令。
 # 宿主需要 python3 和 sshd 程序（不需要开启 SSH 服务）；缺少时只警告，不影响启动。

@@ -85,43 +85,6 @@ class Build(unittest.TestCase):
                     self.assertNotIn('add it', str(raised.exception))
                     self.assertIn(str(ROOT), str(raised.exception))
 
-    def use_client_dir(self, folder):
-        resolver = patch.object(claude, 'resolve', return_value=SimpleNamespace(instance='fixture', claude_client_dir=folder))
-        resolver.start()
-        self.addCleanup(resolver.stop)
-
-    def test_a_directory_outside_the_workspaces_goes_to_the_client_dir_when_set(self):
-        # A client's health check from the system temp directory, or a Windows folder via WSL.
-        self.use_client_dir('/work/projects/clients')
-        for pwd in ('/var/folders/xy/T', '/mnt/c/Users/me/AppData/Local/Temp'):
-            with self.subTest(pwd=pwd), patch.object(claude.os, 'getcwd', return_value=pwd), \
-                    patch('sys.stderr') as stderr:
-                arguments, _ = self.build(['--print'], environ={'PWD': pwd})
-            self.assertEqual(arguments[arguments.index('-w') + 1], '/work/projects/clients')
-            stderr.write.assert_not_called()  # a client's stderr is not for chatter
-
-    def test_the_client_dir_is_announced_in_a_terminal(self):
-        self.use_client_dir('/work/projects/clients')
-        with patch.object(claude.os, 'getcwd', return_value='/tmp'), patch('builtins.print') as printed:
-            arguments, _ = self.build([], tty=True, environ={'PWD': '/tmp'})
-        self.assertEqual(arguments[arguments.index('-w') + 1], '/work/projects/clients')
-        self.assertIn('claude.client_dir', printed.call_args.args[0])
-
-    def test_workspaces_and_this_project_still_win_over_the_client_dir(self):
-        self.use_client_dir('/work/projects/clients')
-        with patch.object(claude.os, 'getcwd', return_value='/work/projects/app'):
-            arguments, _ = self.build([])
-        self.assertEqual(arguments[arguments.index('-w') + 1], '/work/projects/app')
-        with patch.object(claude.os, 'getcwd', return_value=str(ROOT)):
-            arguments, _ = self.build([], environ={'PWD': str(ROOT)})
-        self.assertNotIn('-w', arguments)
-
-    def test_a_client_dir_the_running_cage_does_not_mount_is_refused(self):
-        self.use_client_dir('/work/elsewhere')
-        with patch.object(claude.os, 'getcwd', return_value='/tmp'), \
-                self.assertRaisesRegex(CageError, 'client_dir /work/elsewhere is not inside.*/work/projects'):
-            self.build([], environ={'PWD': '/tmp'})
-
     def test_this_project_starts_claude_in_the_default_directory_quietly(self):
         for tty in (False, True):
             for pwd in (str(ROOT), str(ROOT / 'docs')):
@@ -258,7 +221,7 @@ printf 'C:\\Users\\me\r\n'
         config = json.loads((target / 'claude.json').read_text())
         self.assertEqual(config['command'], ['wsl.exe', '-d', 'Ubuntu "24"', '--cd', '{wslcwd}', '-e',
                                              str(ROOT / 'bin' / 'claude')])
-        self.assertIn('claude.client_dir', result.stdout)
+        self.assertIn('workspace', result.stdout)
 
     def test_without_wsl_distro_name_the_distribution_comes_from_wslpath(self):
         # ssh sessions into WSL do not set WSL_DISTRO_NAME.

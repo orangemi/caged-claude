@@ -386,8 +386,8 @@ EOF
     printf 'Wrote %s\\claude.exe and claude.json\n' "$dest"
     [ -n "$distro" ] || printf 'Note: could not tell this distribution'\''s name, so the default one is used; --distro pins one.\n'
     printf 'Set the client'\''s Claude path to %s\\claude.exe.\n' "$dest"
-    printf 'Clients also start claude outside the workspaces (health checks run in %%TEMP%%):\n'
-    printf 'set claude.client_dir in config/app.yaml to a folder inside one, then ./cage up.\n'
+    printf 'Its working directory must be inside a workspace, as for bin/claude; Windows folders\n'
+    printf 'are not, unless a workspace covers them (e.g. /mnt/c/Users/<you>).\n'
 }
 
 case ${1:-help} in

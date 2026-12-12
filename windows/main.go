@@ -13,10 +13,9 @@
 //	{"command": ["wsl.exe", "-d", "Ubuntu", "--cd", "{wslcwd}", "-e", "/home/me/caged-claude/bin/claude"]}
 //
 // {wslcwd} is the caller's directory as WSL sees it (C:\a -> /mnt/c/a,
-// \\wsl.localhost\Ubuntu\home\me -> /home/me) and {cwd} the Windows path. A
-// directory outside the cage's workspaces is handled by the cage itself
-// (claude.client_dir). Set "logFile" to record each call's directory and
-// arguments.
+// \\wsl.localhost\Ubuntu\home\me -> /home/me) and {cwd} the Windows path. As
+// with bin/claude, a directory outside the cage's workspaces is refused. Set
+// "logFile" to record each call's directory and arguments.
 package main
 
 import (

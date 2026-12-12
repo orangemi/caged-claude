@@ -85,7 +85,6 @@ config/mihomo.yaml   # mihomo 节点和凭证
 | `workspace` | `CAGED_CLAUDE_WORKSPACE` | `--workspace`，可重复 |
 | `claude.config_dir` | `CAGED_CLAUDE_CLAUDE_CONFIG_DIR` | `--claude-config-dir` |
 | `claude.sudo` | `CAGED_CLAUDE_CLAUDE_SUDO` | `--claude-sudo` |
-| `claude.client_dir` | `CAGED_CLAUDE_CLAUDE_CLIENT_DIR` | `--claude-client-dir` |
 | `state.dir` | `CAGED_CLAUDE_STATE_DIR` | `--state-dir` |
 | `state.backend` | `CAGED_CLAUDE_STATE_BACKEND` | `--state-backend` |
 | `state.size` | `CAGED_CLAUDE_STATE_SIZE` | `--state-size` |
@@ -195,8 +194,6 @@ CLAUDE_CONFIG_DIR=/home/claude/.claude
 ```
 
 `.credentials.json`、`settings.json`、会话、记忆以及 `.claude.json` 都保存在这个目录中，目录权限为 `700`。新实例通过 `./cage claude` 登录。容器无法打开本机浏览器时，按 CLI 提示在宿主打开登录 URL 并粘贴返回代码。
-
-`claude.client_dir` 是 `./cage claude` 和 `bin/claude` 在 workspace 之外被调用时的工作目录，必须是某个 workspace 里已存在的目录；不设置时直接报错。客户端的健康检查从系统临时目录启动 claude，Windows 客户端从 Windows 的文件夹启动，都需要它，见 [claude-cli](claude-cli.md#从-workspace-之外调用)。修改后需要重新 `./cage up`，笼子才会挂载新的 workspace。
 
 `claude.config_dir` 可指定实例的 `claude/` 目录或其子目录。已有的显式 `config/` 路径继续有效，由该配置指定原有资料的位置。`config/` 和 `state/` 都被 Git 忽略，并排除在镜像构建上下文之外。
 
