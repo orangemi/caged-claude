@@ -430,11 +430,11 @@ class Session:
         browser = self.args.claude_browser
         if browser == 'off':
             return []
-        values = {'CLAUDE_CODE_PLUGIN_DIRS': CLAUDE_PLUGIN, 'CAGED_BROWSER': browser}
+        values = {'CLAUDE_CODE_PLUGIN_DIRS': CLAUDE_PLUGIN, 'CAGED_BROWSER': browser,
+                  # Uploads are allowed only from these (claude-plugin/bin/mcp-allowlist).
+                  'CAGED_WORKSPACES': ':'.join(str(path) for path in self.args.workspace)}
         if browser == 'cage':
             values['CAGED_BROWSER_CDP'] = f'http://127.0.0.1:{self.args.debug_port}'
-        else:  # the host runs the project's own launcher, at the path it has there
-            values['CAGED_HOST_ROOT'] = str(ROOT)
         return [item for key, value in values.items() for item in ('-e', f'{key}={value}')]
 
     def readonly_destinations(self, role):

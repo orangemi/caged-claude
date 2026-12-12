@@ -1,0 +1,166 @@
+#!/usr/bin/python3 -I
+"""Run an MCP server over stdio and let only allowed tools through.
+
+Usage: mcp-allowlist -- COMMAND [ARGS...]
+
+Sits between Claude and the browser's MCP server (docs/browser-tools.md):
+
+- tools/list answers keep only the tools in ALLOWED, so Claude never sees the rest;
+- tools/call for any other tool is answered here with an error and never reaches
+  the server. Tools a newer server adds stay blocked until they are reviewed;
+- browser_file_upload is allowed only for files inside a workspace
+  (CAGED_WORKSPACES, colon-separated), resolved through symlinks.
+
+When the server exits, the SSH tunnels its connect-page opener recorded in
+CAGED_BROWSER_SESSION are stopped with it.
+
+This guards against Claude being steered by page content into doing more than
+browsing. It is not a boundary against a process in the cage that wants to act
+on the host: with the host bridge on, `ssh host` already can.
+"""
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+
+ALLOWED = frozenset({
+    'browser_navigate', 'browser_navigate_back', 'browser_snapshot', 'browser_find',
+    'browser_take_screenshot', 'browser_tabs', 'browser_wait_for',
+    'browser_click', 'browser_hover', 'browser_drag', 'browser_drop', 'browser_type',
+    'browser_press_key', 'browser_fill_form', 'browser_select_option', 'browser_handle_dialog',
+    'browser_console_messages', 'browser_file_upload',
+})
+UPLOAD = 'browser_file_upload'
+
+
+def workspaces(environ):
+    return [os.path.realpath(path) for path in environ.get('CAGED_WORKSPACES', '').split(':') if path]
+
+
+def refusal(name, arguments, roots):
+    """Why a tools/call must not reach the server, or None to let it through."""
+    if name not in ALLOWED:
+        return (f'The tool {name} is not available here: the browser tools only browse '
+                '(docs/browser-tools.md).')
+    if name == UPLOAD:
+        paths = arguments.get('paths') if isinstance(arguments, dict) else None
+        if paths is None:
+            return None  # no paths cancels the file chooser
+        if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
+            return 'browser_file_upload needs a list of file paths.'
+        for path in paths:
+            real = os.path.realpath(path)
+            if not any(real == root or real.startswith(root.rstrip('/') + '/') for root in roots):
+                return (f'Uploading {path} is refused: only files inside a workspace can be uploaded '
+                        f'({", ".join(roots) or "none is configured"}).')
+    return None
+
+
+class Proxy:
+    def __init__(self, command, environ):
+        self.roots = workspaces(environ)
+        self.listing = set()  # ids of tools/list requests in flight
+        self.lock = threading.Lock()
+        self.out = sys.stdout
+        self.server = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                       bufsize=1, env=environ)
+
+    def write(self, message):
+        with self.lock:
+            self.out.write(json.dumps(message, ensure_ascii=False, separators=(',', ':')) + '\n')
+            self.out.flush()
+
+    def from_client(self, message):
+        """The part of a client message the server may see (None for nothing)."""
+        if isinstance(message, list):
+            kept = [item for item in (self.from_client(item) for item in message) if item is not None]
+            return kept or None
+        if not isinstance(message, dict):
+            return message
+        method = message.get('method')
+        if method == 'tools/list' and 'id' in message:
+            self.listing.add(message['id'])
+        if method == 'tools/call':
+            params = message.get('params') or {}
+            reason = refusal(params.get('name'), params.get('arguments') or {}, self.roots)
+            if reason is not None:
+                if 'id' in message:
+                    self.write({'jsonrpc': '2.0', 'id': message['id'],
+                                'result': {'content': [{'type': 'text', 'text': reason}], 'isError': True}})
+                return None
+        return message
+
+    def from_server(self, message):
+        if isinstance(message, list):
+            return [self.from_server(item) for item in message]
+        if isinstance(message, dict) and message.get('id') in self.listing and 'method' not in message:
+            self.listing.discard(message['id'])
+            result = message.get('result')
+            if isinstance(result, dict) and isinstance(result.get('tools'), list):
+                result['tools'] = [tool for tool in result['tools']
+                                   if isinstance(tool, dict) and tool.get('name') in ALLOWED]
+        return message
+
+    def pump_server(self):
+        for line in self.server.stdout:
+            if not line.strip():
+                continue
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue  # not protocol output; never pass it on unchecked
+            self.write(self.from_server(message))
+
+    def pump_client(self):
+        for line in sys.stdin:
+            if not line.strip():
+                continue
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            forwarded = self.from_client(message)
+            if forwarded is not None:
+                self.server.stdin.write(json.dumps(forwarded, separators=(',', ':')) + '\n')
+                self.server.stdin.flush()
+        self.server.stdin.close()  # the client is gone: let the server finish
+
+
+def stop_tunnels(session):
+    """Stop the SSH tunnels the connect-page opener recorded for this session."""
+    for record in Path(session).glob('tunnel-*.pid'):
+        try:
+            os.killpg(int(record.read_text().strip()), signal.SIGTERM)
+        except (ValueError, ProcessLookupError, PermissionError):
+            pass
+        record.unlink(missing_ok=True)
+
+
+def main(argv):
+    if len(argv) < 3 or argv[1] != '--':
+        print('usage: mcp-allowlist -- COMMAND [ARGS...]', file=sys.stderr)
+        return 2
+    session = tempfile.mkdtemp(prefix='caged-browser-session-')
+    environ = {**os.environ, 'CAGED_BROWSER_SESSION': session}
+    proxy = Proxy(argv[2:], environ)
+    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(signum, lambda signum, frame: proxy.server.terminate())
+    reader = threading.Thread(target=proxy.pump_client, daemon=True)
+    reader.start()
+    try:
+        proxy.pump_server()
+        status = proxy.server.wait()
+    finally:
+        stop_tunnels(session)
+        for entry in Path(session).iterdir():
+            entry.unlink(missing_ok=True)
+        os.rmdir(session)
+    return status
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

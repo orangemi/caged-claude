@@ -1,6 +1,6 @@
 # 设计：让笼子里的 Claude 使用宿主的浏览器和桌面
 
-状态：**设计稿，待评审**。本文记录目标、原则、架构和待验证事项，供评审后再拆分实现。相关讨论见 PR #31（浏览器 MCP 与 skill）及其 review。
+状态：**第 5 节（宿主浏览器）已实现**，用法见 [让 Claude 操作浏览器](browser-tools.md)；第 6–7 节（桌面控制、应用接口）仍是设计，待后续实现。讨论见 PR #31 及其 review。
 
 ## 1. 目标
 
@@ -69,9 +69,9 @@ flowchart TB
 
 ## 5. 宿主浏览器
 
-### 5.1 现状（PR #31 的 `host` 模式）与问题
+### 5.1 初版做法与问题（已放弃）
 
-PR #31 当前在**宿主上**运行 Playwright MCP（`ssh host` 启动 `npx @playwright/mcp --extension`）。实测可用，但：
+PR #31 的初版在**宿主上**运行 Playwright MCP（`ssh host` 启动 `npx @playwright/mcp --extension`）。实测可用，但：
 
 - 宿主需要 Node.js，违背第 2 节的原则；
 - review 指出：Playwright MCP 默认带 `browser_run_code_unsafe`，在 Playwright 进程里执行任意 JavaScript（工具说明自称“RCE-equivalent”），在宿主上就是以用户身份执行任意代码；`browser_file_upload` 能读宿主任意文件；
@@ -120,7 +120,7 @@ sequenceDiagram
 
 带来的变化：
 
-| 方面 | PR #31 当前 | 新方案 |
+| 方面 | 初版 | 新方案（已实现） |
 | --- | --- | --- |
 | 宿主依赖 | Node.js | 只有 Chrome + 扩展（加上宿主桥已有的 `sshd`） |
 | `browser_run_code_unsafe` 等 | 在宿主上执行 | 在笼子里执行；另由控制层白名单去掉 |
@@ -199,7 +199,7 @@ claude:
 
 ## 10. 实施拆分
 
-1. **PR #31**：按 5.2 改造 `host` 模式（去掉宿主 Node 依赖），加入 5.3 的白名单，处理 review 的三条意见。
+1. ~~**PR #31**：按 5.2 改造 `host` 模式（去掉宿主 Node 依赖），加入 5.3 的白名单，处理 review 的三条意见。~~ 已完成；白名单目前由 `claude-plugin/bin/mcp-allowlist` 承担，统一控制层实现时并入。
 2. **统一控制层**：笼子里的 MCP 服务，先接入浏览器能力，承载白名单、参数检查和日志。
 3. **桌面控制**：WSL/Windows 执行器先行，macOS 随后；默认关闭。
 4. **应用接口**：按需求逐个接入（如 Blender）。

@@ -1,0 +1,56 @@
+#!/bin/sh
+# Playwright MCP calls this as its "browser executable" in host mode
+# (claude.browser: host, docs/host-control.md §5.2), with Chrome flags and the
+# Playwright extension's connect-page URL last. Playwright itself runs here in
+# the cage; the host only opens the page and carries the extension's
+# connection back:
+#
+#   1. point the connect page at ws://127.0.0.1:<port>: Playwright names
+#      [::1], which Windows cannot reach in WSL (mirrored networking forwards
+#      IPv4 loopback only);
+#   2. ssh -R: the host's localhost:<port> leads back to the cage's localhost
+#      (Playwright listens on [::1] here, so the target is localhost);
+#   3. open the page in the user's Chrome on the host (host-open-chrome.sh,
+#      sent over ssh, so nothing is installed on the host).
+#
+# The tunnel's process group is recorded in $CAGED_BROWSER_SESSION, where
+# bin/mcp-allowlist stops it when the MCP server exits.
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+[ $# -ge 1 ] || { echo "open-host-chrome: no URL" >&2; exit 1; }
+flags=
+while [ $# -gt 1 ]; do
+    case $1 in
+        --profile-directory=*)  # the profile the extension is installed in
+            case $1 in *"'"*) echo "open-host-chrome: unexpected quote in $1" >&2; exit 1 ;; esac
+            flags="$flags '$1'" ;;
+    esac
+    shift
+done
+url=$(python3 -I - "$1" <<'PY'
+import sys, urllib.parse as u
+parts = u.urlparse(sys.argv[1])
+if parts.scheme != 'chrome-extension' or not parts.path.endswith('/connect.html'):
+    sys.exit('open-host-chrome: not an extension connect page: ' + sys.argv[1])
+query = u.parse_qsl(parts.query)
+relay = dict(query).get('mcpRelayUrl', '')
+port = u.urlparse(relay).port
+if not port or u.urlparse(relay).hostname not in ('localhost', '127.0.0.1', '::1'):
+    sys.exit('open-host-chrome: unexpected relay ' + relay)
+query = [(key, f'ws://127.0.0.1:{port}' + u.urlparse(value).path if key == 'mcpRelayUrl' else value)
+         for key, value in query]
+print(port, u.urlunparse(parts._replace(query=u.urlencode(query))))
+PY
+)
+port=${url%% *}
+url=${url#* }
+case $url in *"'"*) echo "open-host-chrome: unexpected quote in the URL" >&2; exit 1 ;; esac
+session=${CAGED_BROWSER_SESSION:-}
+setsid ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+    -R "localhost:$port:localhost:$port" host </dev/null >/dev/null 2>&1 &
+tunnel=$!
+[ -n "$session" ] && echo "$tunnel" > "$session/tunnel-$port.pid"
+# Give the forward a moment; the extension retries while the user decides.
+sleep 1
+kill -0 "$tunnel" 2>/dev/null || { echo "open-host-chrome: the host bridge refused port $port" >&2; exit 1; }
+exec ssh -o BatchMode=yes host "sh -s -- '$url'$flags" < "$here/host-open-chrome.sh"

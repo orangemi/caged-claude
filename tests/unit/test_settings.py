@@ -405,9 +405,12 @@ class Settings(unittest.TestCase):
             return {command[i+1].split('=',1)[0]:command[i+1].split('=',1)[1] for i,item in enumerate(command) if item=='-e'}
         cage=environment()
         self.assertEqual((cage['CAGED_BROWSER'],cage['CLAUDE_CODE_PLUGIN_DIRS']),('cage','/caged-runtime/claude-plugin'))
-        self.assertNotIn('CAGED_HOST_ROOT',cage)
+        self.assertEqual(cage['CAGED_WORKSPACES'],'')  # no workspace: nothing can be uploaded
+        with tempfile.TemporaryDirectory() as first,tempfile.TemporaryDirectory() as second:
+            mounted=environment('--workspace',first,'--workspace',second)
+            self.assertEqual(mounted['CAGED_WORKSPACES'],f'{Path(first).resolve()}:{Path(second).resolve()}')
         host=environment('--claude-browser','host')
-        self.assertEqual((host['CAGED_BROWSER'],host['CAGED_HOST_ROOT']),('host',str(ROOT)))
+        self.assertEqual(host['CAGED_BROWSER'],'host')
         self.assertNotIn('CAGED_BROWSER_CDP',host)
         off=environment('--claude-browser','off')
         self.assertFalse({'CAGED_BROWSER','CLAUDE_CODE_PLUGIN_DIRS'} & set(off))

@@ -1,36 +1,35 @@
 #!/bin/sh
-# The `browser` MCP server (docs/browser-tools.md), for the browser that
-# claude.browser chose; ./cage passes the choice as CAGED_BROWSER.
+# The `browser` MCP server (docs/browser-tools.md): Playwright MCP, run here in
+# the cage for the browser claude.browser chose (CAGED_BROWSER), behind
+# bin/mcp-allowlist, which lets only browsing tools through.
 #
-# cage: Playwright MCP attached over CDP to the cage's own Chromium, the one
-#       the user watches at http://localhost:3002. Every page goes out through
-#       the cage's node; it never launches a browser of its own.
-# host: the host's Chrome, through the host bridge: the host runs
-#       bin/host-browser-mcp from this project, which uses the Playwright
-#       extension installed in Chrome. Pages go out through the host's network.
+# cage: attached over CDP to the cage's own Chromium, the one the user watches
+#       at http://localhost:3002; pages go out through the cage's node.
+# host: the user's own Chrome on the host, through the Playwright extension.
+#       bin/open-host-chrome opens the connect page there over the host bridge
+#       and forwards the extension's connection back here; pages go out
+#       through the host's network. Nothing runs on the host but Chrome.
 #
 # The package is fetched once and cached in ~/.npm.
 set -eu
 PLAYWRIGHT_MCP_VERSION=0.0.87
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+# A stored extension token would connect without the user allowing it.
+unset PLAYWRIGHT_MCP_EXTENSION_TOKEN
+output=${TMPDIR:-/tmp}/caged-browser
+mkdir -p -m 700 "$output"
 case ${CAGED_BROWSER:-cage} in
     cage)
-        endpoint=${CAGED_BROWSER_CDP:-http://127.0.0.1:9222}
-        output=${TMPDIR:-/tmp}/caged-browser
-        mkdir -p -m 700 "$output"
-        exec npx --yes "@playwright/mcp@$PLAYWRIGHT_MCP_VERSION" \
-            --cdp-endpoint "$endpoint" \
-            --output-dir "$output" \
-            "$@"
+        set -- --cdp-endpoint "${CAGED_BROWSER_CDP:-http://127.0.0.1:9222}" "$@"
         ;;
     host)
-        root=${CAGED_HOST_ROOT:?CAGED_HOST_ROOT is not set; restart the cage with ./cage down && ./cage up}
-        case $root in *"'"*) echo "browser-mcp: unsupported project path $root" >&2; exit 1 ;; esac
-        # The remote side is one shell command line; the path is single-quoted there.
-        exec ssh -o BatchMode=yes host \
-            "PLAYWRIGHT_MCP_VERSION=$PLAYWRIGHT_MCP_VERSION exec sh '$root/claude-plugin/bin/host-browser-mcp'"
+        # The user allows each session on the connect page: give them two minutes.
+        set -- --extension --executable-path "$here/open-host-chrome" \
+            --cdp-timeout "${CAGED_BROWSER_CONNECT_TIMEOUT:-120000}" --session-name Claude "$@"
         ;;
     *)
         echo "browser-mcp: unknown CAGED_BROWSER=$CAGED_BROWSER (cage or host)" >&2
         exit 1
         ;;
 esac
+exec "$here/mcp-allowlist" -- npx --yes "@playwright/mcp@$PLAYWRIGHT_MCP_VERSION" --output-dir "$output" "$@"
