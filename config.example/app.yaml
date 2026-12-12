@@ -44,6 +44,13 @@ browser:
 # workspace: []
 # workspace:
 #   - /Users/yourname/Projects/your-project
+#
+# WSL 上用 Windows 端的客户端（xopc、Orca、T3 等，经 ./cage install-windows-shim 接入）时：
+# 客户端会在 Windows 的目录里启动 claude 做检查（如 %TEMP% 里的检测连接、模型列表），
+# 不在 workspace 里就会失败（对话不受影响）。需要这些检查通过，就把 Windows 用户目录也加进来：
+#   - /mnt/c/Users/yourname
+# 代价：笼子里的 Claude 能读写整个 Windows 用户目录，包括 AppData 里各程序的数据和凭证。
+# 项目本身建议放在 WSL 里（如 /home/yourname/Projects），客户端用 \\wsl.localhost\<发行版>\... 打开。
 
 # 可选。Claude 状态默认保存在 <state.dir>/<实例>/claude，容器内为 /home/claude/.claude。
 # claude:

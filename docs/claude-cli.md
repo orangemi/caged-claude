@@ -39,9 +39,9 @@ Windows 上的客户端看不到 WSL 里的 `bin/claude`，也不能直接启动
 
 ### 客户端的检查调用
 
-客户端除了在项目目录里对话，还会在自己选的目录里启动 claude 做检查。例如 xopc 的检测连接、模型列表和用量在系统临时目录里运行（macOS 的 `/var/folders/...`，Windows 的 `%TEMP%`），`--version` 在它自己的数据目录里运行。这些目录不在 workspace 里，`bin/claude` 照常报错：对话不受影响，但客户端会显示检查失败，模型列表可能退回它内置的默认值。
+客户端（xopc、Orca、T3 等）除了在项目目录里对话，还会在自己选的目录里启动 claude 做检查。例如 xopc 的检测连接、模型列表和用量在系统临时目录里运行（macOS 的 `/var/folders/...`，Windows 的 `%TEMP%`），`--version` 在它自己的数据目录里运行。这些目录不在 workspace 里，`bin/claude` 照常报错：对话不受影响，但客户端会显示检查失败，模型列表可能退回它内置的默认值。
 
-需要这些检查通过，就让某个 workspace 覆盖这些目录，例如 WSL 上把 `/mnt/c/Users/<you>` 加进 `workspace`。代价是笼子里的 Claude 能读写这整个目录（Windows 上包括 `AppData` 里各个程序的数据），按需取舍。
+需要这些检查通过，就让某个 workspace 覆盖这些目录，例如 WSL 上把 `/mnt/c/Users/<you>` 加进 `workspace`（`config.example/app.yaml` 里有示例）。代价是笼子里的 Claude 能读写这整个目录（Windows 上包括 `AppData` 里各个程序的数据），按需取舍。
 
 ## 仍然不同的地方
 
