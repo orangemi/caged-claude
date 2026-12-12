@@ -1,0 +1,5 @@
+{
+  "name": "caged-browser",
+  "description": "Drive the cage's own Chromium (the one shown at http://localhost:3002) through Playwright MCP, with the cage's rules for using it.",
+  "version": "0.1.0"
+}

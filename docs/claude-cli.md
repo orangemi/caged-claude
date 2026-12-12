@@ -43,6 +43,19 @@ Windows 上的客户端看不到 WSL 里的 `bin/claude`，也不能直接启动
 
 需要这些检查通过，就只把客户端用到的目录加进 `workspace`，不要加整个用户目录。xopc 只需要 `%TEMP%`：WSL 上是 `/mnt/c/Users/<you>/AppData/Local/Temp`（`config.example/app.yaml` 里有示例）；它在数据目录里跑的 `--version` 失败只会少显示版本号。代价是笼子里的 Claude 能读写临时目录里其他程序的临时文件。其他客户端用了哪些目录，可在 `claude.json` 里设置 `logFile` 查看。
 
+## 和直接运行 claude 一样的地方
+
+| 行为 | 做法 |
+| --- | --- |
+| 当前目录 | 在调用方的目录里运行。workspace 按原路径挂载，所以路径、Git 和 Claude 的项目标识都不变；经符号链接进入 workspace 的目录也认得 |
+| 环境变量 | 调用方的 `CLAUDE_*`、`ANTHROPIC_*`、`MCP_*`、`OTEL_*`、`DISABLE_*` 原样传入；`CLAUDE_CONFIG_DIR` 和 `CLAUDE_CODE_PLUGIN_DIRS` 除外，笼子使用自己的 `/home/claude/.claude` 和自己的插件。客户端自己的变量用 `CAGED_PASS_ENV` 列出，空格或冒号分隔，例如 `CAGED_PASS_ENV=XOPC_SESSION`。`HOME`、`PATH`、`USER`、`SHELL`、`TERM`、`TMPDIR` 等描述宿主的变量，以及 `LD_*`、`PYTHON*`、`DOCKER_*`、`CAGED_*`，即使列出也不传入，它们会弄坏笼子或 launcher |
+| 参数 | 原样传给 Claude。只有放在最前面的 `--instance`、`--app-settings` 由 `./cage` 读取，紧跟在这两个选项后的 `--` 结束它们；其余的 `--`（包括打头的）原样交给 Claude |
+| stdin/stdout | 不是终端时不分配 TTY，`--input-format stream-json` 这类管道协议按字节透传 |
+| 信号 | 发给它的 SIGTERM、SIGINT、SIGHUP 会送到笼子里的 claude，有没有终端都一样（有的客户端在伪终端里启动 claude）。`docker exec` 本身不转发信号，不处理的话取消任务后 claude 会留在笼子里继续运行 |
+| 退出码 | 与 claude 的退出码一致；被信号结束时为 128 + 信号编号 |
+
+终端里交互使用时，Ctrl+C 等按键仍作为输入经终端到达 Claude。
+
 ## 仍然不同的地方
 
 - **目录必须在 workspace 里。** 不在时直接报错，有没有终端都一样，避免 Claude 在另一个项目里工作。唯一的例外是在本项目目录里手动运行 `./cage claude`：此时在容器的默认目录启动（配置了 workspace 时是第一个）。不要为了消除报错就把本项目目录加进 `workspace`，那会把 `config/` 里的节点凭证和 `state/` 交给笼子里的 Claude。
