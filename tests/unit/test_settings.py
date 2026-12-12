@@ -385,7 +385,11 @@ class Settings(unittest.TestCase):
         self.assertIn('CAGED_SUDO=1',claude)
         self.assertEqual(set(session.expected_mounts('claude')),
                          {str(second),'/etc','/usr','/var','/opt','/srv','/root','/home','/home/claude','/home/claude/.claude',
-                          '/caged-runtime/caged','/caged-runtime/entrypoint.sh','/run/caged-host'})
+                          '/caged-runtime/caged','/caged-runtime/entrypoint.sh','/caged-runtime/claude-plugin',
+                          '/run/caged-host'})
+        self.assertIn(f'type=bind,src={ROOT / "claude-plugin"},dst=/caged-runtime/claude-plugin,readonly',claude)
+        self.assertIn('CLAUDE_CODE_PLUGIN_DIRS=/caged-runtime/claude-plugin',claude)
+        self.assertIn(f'CAGED_BROWSER_CDP=http://127.0.0.1:{args.debug_port}',claude)
         self.assertIn(f'type=bind,src={session.state.root / "bridge"},dst=/run/caged-host,readonly',claude)
         self.assertIn('CAGED_HOST_USER='+args.host_bridge_user,claude)
         self.assertEqual(set(session.expected_mounts('browser')),{str(second),'/config'})

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Playwright MCP attached to the cage's Chromium over CDP (docs/browser-tools.md).
+# It drives the browser the user watches at http://localhost:3002, so every
+# page goes out through the cage's node; it never launches a browser of its own.
+# The package is fetched once through the node and cached in the persisted ~/.npm.
+set -eu
+PLAYWRIGHT_MCP_VERSION=0.0.87
+endpoint=${CAGED_BROWSER_CDP:-http://127.0.0.1:9222}
+output=${TMPDIR:-/tmp}/caged-browser
+mkdir -p -m 700 "$output"
+exec npx --yes "@playwright/mcp@$PLAYWRIGHT_MCP_VERSION" \
+    --cdp-endpoint "$endpoint" \
+    --output-dir "$output" \
+    "$@"

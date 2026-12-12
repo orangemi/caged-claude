@@ -162,7 +162,7 @@ UI 只绑定宿主回环。DNS 的 53 端口，以及上游桌面镜像的 3000�
 | `ports.ui` | `3002` | 宿主上访问网页桌面的入口（默认 HTTP）；唯一发布到宿主的端口 |
 | `ports.controller` | `9090` | 容器内 mihomo 控制 API，启动器和审计用它核对模式与选定节点 |
 | `ports.mixed` | `17890` | 受随机密码保护的 HTTP/SOCKS 入口；密码只在网关私有 tmpfs，应用不能借它绕过暂停 |
-| `ports.debug` | `9222` | 容器内 Chromium DevTools，浏览器检查用它读取策略、时区、语言和出口 |
+| `ports.debug` | `9222` | 容器内 Chromium DevTools，浏览器检查用它读取策略、时区、语言和出口；Claude 的浏览器工具也经它操作浏览器，见 [browser-tools](browser-tools.md) |
 
 内部端口不发布到 Mac，不占用 Mac 上对应端口；日常使用都可以不填写。
 
