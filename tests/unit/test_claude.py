@@ -1,4 +1,5 @@
 """`./cage claude` behaves like the host's own claude for clients that spawn it."""
+import json
 import os
 from pathlib import Path
 import signal
@@ -83,6 +84,43 @@ class Build(unittest.TestCase):
                     # Never advise mounting this project (its config/ and state/) into the cage.
                     self.assertNotIn('add it', str(raised.exception))
                     self.assertIn(str(ROOT), str(raised.exception))
+
+    def use_client_dir(self, folder):
+        resolver = patch.object(claude, 'resolve', return_value=SimpleNamespace(instance='fixture', claude_client_dir=folder))
+        resolver.start()
+        self.addCleanup(resolver.stop)
+
+    def test_a_directory_outside_the_workspaces_goes_to_the_client_dir_when_set(self):
+        # A client's health check from the system temp directory, or a Windows folder via WSL.
+        self.use_client_dir('/work/projects/clients')
+        for pwd in ('/var/folders/xy/T', '/mnt/c/Users/me/AppData/Local/Temp'):
+            with self.subTest(pwd=pwd), patch.object(claude.os, 'getcwd', return_value=pwd), \
+                    patch('sys.stderr') as stderr:
+                arguments, _ = self.build(['--print'], environ={'PWD': pwd})
+            self.assertEqual(arguments[arguments.index('-w') + 1], '/work/projects/clients')
+            stderr.write.assert_not_called()  # a client's stderr is not for chatter
+
+    def test_the_client_dir_is_announced_in_a_terminal(self):
+        self.use_client_dir('/work/projects/clients')
+        with patch.object(claude.os, 'getcwd', return_value='/tmp'), patch('builtins.print') as printed:
+            arguments, _ = self.build([], tty=True, environ={'PWD': '/tmp'})
+        self.assertEqual(arguments[arguments.index('-w') + 1], '/work/projects/clients')
+        self.assertIn('claude.client_dir', printed.call_args.args[0])
+
+    def test_workspaces_and_this_project_still_win_over_the_client_dir(self):
+        self.use_client_dir('/work/projects/clients')
+        with patch.object(claude.os, 'getcwd', return_value='/work/projects/app'):
+            arguments, _ = self.build([])
+        self.assertEqual(arguments[arguments.index('-w') + 1], '/work/projects/app')
+        with patch.object(claude.os, 'getcwd', return_value=str(ROOT)):
+            arguments, _ = self.build([], environ={'PWD': str(ROOT)})
+        self.assertNotIn('-w', arguments)
+
+    def test_a_client_dir_the_running_cage_does_not_mount_is_refused(self):
+        self.use_client_dir('/work/elsewhere')
+        with patch.object(claude.os, 'getcwd', return_value='/tmp'), \
+                self.assertRaisesRegex(CageError, 'client_dir /work/elsewhere is not inside.*/work/projects'):
+            self.build([], environ={'PWD': '/tmp'})
 
     def test_this_project_starts_claude_in_the_default_directory_quietly(self):
         for tty in (False, True):
@@ -175,6 +213,71 @@ class Script(unittest.TestCase):
         self.assertEqual(line.count('-e HOME '), 1)  # the launcher's own, not a second one
         self.assertIn('-e XOPC_SESSION ', line)
 
+
+
+class WindowsClaude(unittest.TestCase):
+    """./cage windows-claude builds claude.exe and points claude.json at bin/claude in WSL."""
+
+    def run_cage(self, *argv, env=None):
+        temporary = tempfile.TemporaryDirectory(prefix='cg')
+        self.addCleanup(temporary.cleanup)
+        folder = Path(temporary.name)
+        drive = folder / 'c'
+        (drive / 'Users' / 'me').mkdir(parents=True)
+        stubs = {
+            # Write the "binary" into the /out mount, as go build would.
+            'docker': r'''#!/bin/sh
+for a; do case $a in *dst=/out) out=${a#*src=}; out=${out%%,dst=/out} ;; esac; done
+echo exe > "$out/claude.exe"
+''',
+            # C:\x is DRIVE/x; Windows names / after the distribution.
+            'wslpath': r'''#!/bin/sh
+case $1 in
+    -u) printf '%s\n' "$2" | sed 's#^C:#DRIVE#; s#\\#/#g' ;;
+    -w) if [ "$2" = / ]; then printf '%s\n' '\\wsl.localhost\Debian\'; else printf 'W:%s\n' "$2"; fi ;;
+esac
+'''.replace('DRIVE', str(drive)),
+            'cmd.exe': r'''#!/bin/sh
+printf 'C:\\Users\\me\r\n'
+''',
+        }
+        for name, text in stubs.items():
+            (folder / name).write_text(text)
+            (folder / name).chmod(0o755)
+        base = {'PATH': f'{folder}:/usr/bin:/bin', 'HOME': str(folder), 'CAGED_HOST_WSL': '1'}
+        result = subprocess.run(['sh', str(ROOT / 'cage'), 'windows-claude', *argv], env={**base, **(env or {})},
+                                cwd=folder, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+        self.addCleanup(lambda: (ROOT / 'state' / '.windows' / 'claude.exe').unlink(missing_ok=True))
+        return result, drive
+
+    def test_the_default_folder_gets_the_exe_and_a_config_for_bin_claude(self):
+        result, drive = self.run_cage(env={'WSL_DISTRO_NAME': 'Ubuntu "24"'})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        target = drive / 'Users' / 'me' / '.caged-claude' / 'bin'
+        self.assertEqual((target / 'claude.exe').read_text(), 'exe\n')
+        config = json.loads((target / 'claude.json').read_text())
+        self.assertEqual(config['command'], ['wsl.exe', '-d', 'Ubuntu "24"', '--cd', '{wslcwd}', '-e',
+                                             str(ROOT / 'bin' / 'claude')])
+        self.assertIn('claude.client_dir', result.stdout)
+
+    def test_without_wsl_distro_name_the_distribution_comes_from_wslpath(self):
+        # ssh sessions into WSL do not set WSL_DISTRO_NAME.
+        result, drive = self.run_cage('--dir', 'C:\\tools')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = json.loads((drive / 'tools' / 'claude.json').read_text())
+        self.assertEqual(config['command'][:3], ['wsl.exe', '-d', 'Debian'])
+
+    def test_folder_instance_and_distribution_can_be_chosen(self):
+        result, drive = self.run_cage('--dir', 'C:\\tools', '--instance', 'work', '--distro', 'Debian')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = json.loads((drive / 'tools' / 'claude.json').read_text())
+        self.assertEqual(config['command'][1:3], ['-d', 'Debian'])
+        self.assertEqual(config['command'][-2:], ['--instance', 'work'])
+
+    def test_it_refuses_outside_wsl_and_unknown_options(self):
+        result, _ = self.run_cage('--bogus')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('unknown windows-claude option', result.stderr)
 
 class Signals(unittest.TestCase):
     """The recorded PID is what a forwarded signal reaches, as a real shell runs it."""

@@ -85,13 +85,16 @@ def workspaces(current):
             if mount.get('Type') == 'bind' and mount.get('RW') and mount.get('Source') == mount.get('Destination')]
 
 
-def working_directory(current, environ=None):
+def working_directory(current, environ=None, client_dir=None, tty=False):
     """The caller's directory when the container has it; None (the container's default
     directory) when called from this project, where `./cage claude` is run by hand.
 
-    Anywhere else is refused, terminal or not: Claude would otherwise work on
-    another project than the caller's. Workspace paths are stored resolved, so a
-    caller's path through a symlink is also tried resolved."""
+    Anywhere else goes to claude.client_dir when it is set: clients run their
+    health checks from the system temp directory, and a client on Windows runs
+    from Windows folders (through bin/claude.exe). Without it, it is refused,
+    terminal or not: Claude would otherwise work on another project than the
+    caller's. Workspace paths are stored resolved, so a caller's path through a
+    symlink is also tried resolved."""
     environ = os.environ if environ is None else environ
     mounted = workspaces(current)
     candidates = []
@@ -104,9 +107,18 @@ def working_directory(current, environ=None):
     if any(under(path, str(ROOT)) for path in candidates):
         return None
     shown = candidates[0] if candidates else 'This directory'
+    if client_dir:
+        if not any(under(client_dir, workspace) for workspace in mounted):
+            raise CageError(f'claude.client_dir {client_dir} is not inside a workspace mounted in the cage'
+                            + (f' ({", ".join(mounted)})' if mounted else ' (none is configured)')
+                            + '; run ./cage up again after changing workspace.')
+        if tty:
+            print(f'{shown} is not inside a workspace; starting in {client_dir} (claude.client_dir).', file=sys.stderr)
+        return client_dir
     raise CageError(f'{shown} is not inside a workspace mounted in the cage'
                     + (f' ({", ".join(mounted)})' if mounted else ' (none is configured)')
-                    + f'. Run claude from inside one, or from {ROOT} to start in its default directory.')
+                    + f'. Run claude from inside one, or from {ROOT} to start in its default directory'
+                    + ', or set claude.client_dir for clients that start it elsewhere.')
 
 
 def forwarded_variables(environ=None):
@@ -125,7 +137,7 @@ def build(argv=None, tty=None, environ=None):
     current = target(args.instance, 'claude')
     use_tty = sys.stdin.isatty() and sys.stdout.isatty() if tty is None else tty
     extra = []
-    directory = working_directory(current, environ)
+    directory = working_directory(current, environ, getattr(args, 'claude_client_dir', None), use_tty)
     if directory:
         extra += ['-w', directory]
     for name in forwarded_variables(environ):

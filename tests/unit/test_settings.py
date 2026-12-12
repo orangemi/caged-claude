@@ -506,6 +506,19 @@ class Settings(unittest.TestCase):
         linux=Session(self.parse(env={'CAGED_HOST_OS':'Linux'}))
         self.assertIsNone(linux.policy['host_bridge_tcp'])
 
+    def test_claude_client_dir_must_be_an_existing_folder_inside_a_workspace(self):
+        self.assertIsNone(self.parse().claude_client_dir)
+        workspace=self.folder/'projects'
+        (workspace/'clients').mkdir(parents=True)
+        self.data['workspace']=[str(workspace)]
+        self.data['claude']={'client_dir':'projects/clients'}  # relative to the YAML
+        self.write()
+        self.assertEqual(self.parse().claude_client_dir,str(workspace/'clients'))
+        self.assertEqual(self.parse(env={'CAGED_CLAUDE_CLAUDE_CLIENT_DIR':str(workspace)}).claude_client_dir,str(workspace))
+        for outside in (str(self.folder), str(workspace/'missing'), ''):
+            with self.subTest(outside=outside), self.assertRaisesRegex(ConfigError,'claude.client_dir'):
+                self.parse('--claude-client-dir',outside)
+
     def test_state_directory_and_sudo_follow_the_usual_precedence(self):
         args=self.parse()
         self.assertIs(args.claude_sudo,True)
