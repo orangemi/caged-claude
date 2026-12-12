@@ -32,7 +32,7 @@ class ClaudeContainer(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='caged-shared-') as folder:
             workspace=Path(folder).resolve()
             args=resolve(['--settings',str(ROOT/'config.example/app.yaml'),'--instance',instance,
-                          '--workspace',str(workspace),
+                          '--workspace',str(workspace),'--timezone','Asia/Singapore',
                           '--state-dir',str(environments),'--state-backend',backend],environ={})
             credentials=environments/instance/'claude'
             names = Instance(instance)
@@ -45,7 +45,10 @@ class ClaudeContainer(unittest.TestCase):
                 engine.call(cmd)
                 for _ in range(100):
                     ready=engine.docker('exec',names.claude,'test','-f','/run/caged-claude-ready',check=False)
-                    if ready.returncode==0:return
+                    if ready.returncode == 0:
+                        session.exec_probe(names.claude, 'caged.runtime.checks.claude', '--settings-only',
+                                           user=f'{args.puid}:{args.pgid}', timeout=45)
+                        return
                     time.sleep(0.1)
                 self.fail('Claude initialization timed out')
             def execute(*command,check=True,root=False):
