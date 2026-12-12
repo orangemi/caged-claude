@@ -280,7 +280,7 @@ Claude 凭证默认绑定 `<state.dir>/<实例>/claude` 到容器 `/home/claude/
 | Claude 授权、设置、会话与记忆 | `<state.dir>/<实例>/claude` 绑定到容器 `/home/claude/.claude` | `./cage down` 和容器重建后保留 |
 | 宿主桥的主机密钥与日志 | `<state.dir>/<实例>/bridge-host` | 由宿主监听器使用，与容器内的只读桥接挂载分开 |
 | 实例登记 | `<项目>/state/.instances/<实例>.json` | 在 `state.dir` 指定的磁盘不可用时仍可校验 |
-| Claude 的系统与 HOME | `state/<实例>/system`、`state/<实例>/home`，分别绑定到 `/etc`、`/usr`、`/var`、`/opt`、`/srv`、`/root` 与 `/home/claude` | 实时写在宿主；容器删除、Docker 重装后保留 |
+| Claude 的系统与 HOME | `state/<实例>/system`、`state/<实例>/home`，分别绑定到 `/etc`、`/usr`、`/var`、`/opt`、`/srv`、`/root`、`/home` 与叠加其上的 `/home/claude` | 实时写在宿主；容器删除、Docker 重装后保留 |
 | 明示 workspace 文件 | 原宿主绝对路径 | 两个应用访问同一份文件；宿主修改和容器修改互相可见 |
 | 代理配置快照 | 项目 `config/mihomo.yaml`，从 Mac 配置完整复制 | 权限 `600`、Git 忽略；会话结束后保留，不自动同步源文件 |
 | 选定节点参数 | 启动器内存，经标准输入传给网关 | 从项目快照读取，不额外写入其他项目文件、容器环境变量或镜像 |

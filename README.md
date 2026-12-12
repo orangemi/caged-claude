@@ -92,7 +92,7 @@ ssh -J host aws-box               # 经宿主连接只有宿主能访问的机�
 | --- | --- | --- |
 | 应用配置、节点文件 | `config/app.yaml`、`config/mihomo.yaml` | Git 忽略；节点文件权限 `600` |
 | Claude 登录、设置和会话 | `state/<实例>/claude/` | `700` 权限，独立于系统和 HOME 挂载 |
-| Linux 系统和 HOME | `state/<实例>/system/`、`state/<实例>/home/`；macOS 上在 `state/<实例>/disk.img` 里 | 实时写入；`/tmp` 不保留 |
+| Linux 系统和 `/home`（包括 Homebrew 的 `/home/linuxbrew`） | `state/<实例>/system/`、`state/<实例>/home/`；macOS 上在 `state/<实例>/disk.img` 里 | 实时写入；`/tmp` 不保留 |
 | 浏览器登录和 Cookie | `state/<实例>/browser/`；macOS 上在 `state/<实例>/disk.img` 里 | 实时写入 |
 | 宿主桥和实例登记 | `state/<实例>/bridge/`、`state/<实例>/bridge-host/`、`state/.instances/<实例>.json` | 实例登记固定在项目下，用于识别丢失的状态盘 |
 

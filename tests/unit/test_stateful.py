@@ -36,6 +36,9 @@ class FakeDocker:
             (root / stateful.MARKER).write_text(environment['MARKER'] + '\n')
             (root / stateful.MARKER).chmod(0o600)
             self.owner = environment['OWNER']
+        if 'install -d' in script:  # the system directories added since the first layout
+            for name in stateful.ADDED_SYSTEM:
+                (root / 'system' / name).mkdir(exist_ok=True)
         if script.startswith('rm -rf'):
             import shutil
             for entry in root.iterdir():
@@ -74,6 +77,22 @@ class StateDirectory(unittest.TestCase):
         for path in stateful.DOCKER_MANAGED:
             self.assertIn('--exclude=./' + path, seed)
         self.assertLess(seed.index('--exclude'), seed.index('-cpf'), 'GNU tar needs excludes before members')
+        self.assertIn('./home ', seed.split('-cpf -', 1)[1].split('\n')[0] + ' ')  # /home is seeded under system/
+        self.assertIn('--exclude=./home/claude', seed)  # but /home/claude only once, into home/
+
+    def test_an_environment_seeded_before_home_was_kept_gets_an_empty_home(self):
+        self.ensure(FakeDocker())
+        (self.state.system / 'home').rmdir()  # as seeded by a launcher without it
+        docker = FakeDocker()
+        self.ensure(docker)
+        self.assertEqual(len(docker.scripts), 1)
+        self.assertEqual(docker.scripts[0], stateful.added_system_script())
+        self.assertIn('[ -d /state/system/home ] || install -d -o 0 -g 0 -m 755 /state/system/home', docker.scripts[0])
+        self.assertTrue((self.state.system / 'home').is_dir())
+
+    def test_only_added_system_directories_are_created_for_an_older_environment(self):
+        self.assertEqual(set(stateful.ADDED_SYSTEM), {'home'})
+        self.assertNotIn('usr', stateful.added_system_script())  # a missing /usr is damage, not an old layout
 
     def test_later_starts_reuse_the_state_without_touching_it(self):
         self.ensure(FakeDocker())
@@ -156,8 +175,11 @@ class StateDirectory(unittest.TestCase):
 
     def test_claude_mounts_cover_the_system_home_and_separate_credentials(self):
         mounts = {mount.destination: mount for mount in self.state.mounts('claude', '/project/config/claude/fixture')}
-        self.assertEqual(set(mounts), {'/etc', '/usr', '/var', '/opt', '/srv', '/root',
+        self.assertEqual(set(mounts), {'/etc', '/usr', '/var', '/opt', '/srv', '/root', '/home',
                                        '/home/claude', '/home/claude/.claude'})
+        order = [mount.destination for mount in self.state.mounts('claude', '/credentials')]
+        self.assertLess(order.index('/home'), order.index('/home/claude'), '/home/claude mounts over /home')
+        self.assertEqual(mounts['/home'].source, str(self.state.system / 'home'))
         self.assertEqual(mounts['/usr'].argument(), f'type=bind,src={self.state.system / "usr"},dst=/usr')
         self.assertEqual(mounts['/home/claude/.claude'].source, '/project/config/claude/fixture')
         self.assertEqual([mount.argument() for mount in self.state.mounts('browser')],
@@ -227,6 +249,9 @@ class FakeImageDocker:
                 (root / stateful.MARKER).write_text(environment['MARKER'])
             if 'mkdir -p /state/browser' in command[-1]:
                 (root / 'browser').mkdir(exist_ok=True)
+            if 'install -d' in command[-1]:
+                for name in stateful.ADDED_SYSTEM:
+                    (root / 'system' / name).mkdir(exist_ok=True)
         return SimpleNamespace(returncode=code, stdout=stdout, stderr='')
 
     @staticmethod
@@ -253,6 +278,16 @@ class ImageBackend(unittest.TestCase):
     def run_docker(self, method, *args, docker=None):
         with patch.object(stateful.engine, 'call', docker or self.docker):
             return getattr(self.state, method)(*args)
+
+    def test_an_image_seeded_before_home_was_kept_gets_an_empty_home_on_start(self):
+        self.run_docker('ensure', 'fixture-image')
+        root = self.docker.content('fixture-state')
+        (root / 'system' / 'home').rmdir()  # as seeded by a launcher without it
+        self.run_docker('ensure', 'fixture-image')
+        self.assertTrue((root / 'system' / 'home').is_dir())
+        start = self.docker.calls[-1][-1]
+        self.assertIn(stateful.added_system_script(), start)
+        self.assertIn('mkdir -p /state/browser', start)
 
     def test_first_start_creates_seeds_and_serves_the_image(self):
         self.run_docker('ensure', 'fixture-image')

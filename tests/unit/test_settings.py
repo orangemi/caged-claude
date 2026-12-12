@@ -384,7 +384,7 @@ class Settings(unittest.TestCase):
         self.assertIn(f'type=bind,src={session.state.browser},dst=/config',browser)
         self.assertIn('CAGED_SUDO=1',claude)
         self.assertEqual(set(session.expected_mounts('claude')),
-                         {str(second),'/etc','/usr','/var','/opt','/srv','/root','/home/claude','/home/claude/.claude',
+                         {str(second),'/etc','/usr','/var','/opt','/srv','/root','/home','/home/claude','/home/claude/.claude',
                           '/caged-runtime/caged','/caged-runtime/entrypoint.sh','/run/caged-host'})
         self.assertIn(f'type=bind,src={session.state.root / "bridge"},dst=/run/caged-host,readonly',claude)
         self.assertIn('CAGED_HOST_USER='+args.host_bridge_user,claude)
@@ -396,7 +396,7 @@ class Settings(unittest.TestCase):
         with self.assertRaises(ConfigError):self.parse('--workspace','/does-not-exist')
         with self.assertRaises(ConfigError):self.parse('--workspace','/')
         with self.assertRaises(ConfigError):self.parse('--claude-config-dir',str(Path.home()))
-        for protected in ('/var/lib','/opt','/srv','/root','/home/claude'):
+        for protected in ('/var/lib','/opt','/srv','/root','/home','/home/claude'):
             with self.assertRaises(ConfigError,msg=protected):
                 self.parse('--workspace',protected)
         args=self.parse()
@@ -547,7 +547,7 @@ class Settings(unittest.TestCase):
         self.assertIn('type=volume,src=caged-claude-state,dst=/config,volume-subpath=browser',browser)
         self.assertEqual(session.expected_volumes('browser'),{'/config':'caged-claude-state'})
         self.assertEqual(set(session.expected_volumes('claude')),
-                         {'/etc','/usr','/var','/opt','/srv','/root','/home/claude'})
+                         {'/etc','/usr','/var','/opt','/srv','/root','/home','/home/claude'})
         self.assertNotIn('/usr',session.expected_mounts('claude'))
         self.assertIn('/home/claude/.claude',session.expected_mounts('claude'))
 
