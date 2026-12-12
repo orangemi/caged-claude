@@ -157,7 +157,10 @@ claude:
 
 ## 9. 待验证事项
 
-1. **`ssh -R` 链路**：宿主上 Windows 的 Chrome → WSL 的 `localhost` → 宿主桥 `ssh -R` → 笼子里的 Playwright。Windows → WSL `localhost` 已验证可通；经宿主桥的反向转发未验证。
+1. ~~**`ssh -R` 链路**~~ **已验证（WSL，2026-12-12）**：Playwright MCP 0.0.87 在笼子里以 `--extension` 运行，`--executable-path` 指向笼子里的脚本；脚本建立 `ssh -N -R localhost:<端口>:localhost:<端口> host`，再经 `ssh host` 用 Windows 的 Chrome 打开连接页。用户点允许后约 5 秒连上，导航、截图、关闭标签均正常，宿主上没有运行 Node。实验中发现两处必须处理的细节：
+   - **只能走 IPv4**：mirrored 模式下 Windows 访问 WSL 的 `127.0.0.1`、`localhost` 可通，访问 `[::1]` 不通；而 Playwright 生成的连接地址是 `ws://[::1]:<端口>`。脚本在打开连接页前把地址改写为 `ws://127.0.0.1:<端口>`。
+   - **笼子这端连 `localhost`**：Playwright 在笼子里只监听 `[::1]`，转发目标写 `127.0.0.1` 会被拒绝；目标写 `localhost`，由 ssh 依次尝试。
+   - 隧道由脚本以后台进程启动，Playwright 不等待它；正式实现需要在 MCP 退出时一并关闭隧道。
 2. **macOS**：宿主桥在 Mac 上是回环 TCP，`ssh -R` 绑定 Mac 的 `localhost`，Chrome 连接应可行，未验证。
 3. **Linux 桌面**：从 SSH 会话拉起 Chrome 时使用 `CAGED_DESKTOP_ENV`，未验证。
 4. **PowerShell 常驻执行器**的延迟、高分屏坐标换算、多显示器。
