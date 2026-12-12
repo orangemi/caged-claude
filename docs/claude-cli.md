@@ -26,17 +26,17 @@ shell 的 `alias` 不够：GUI 客户端直接 spawn 可执行文件，不经过
 Windows 上的客户端看不到 WSL 里的 `bin/claude`，也不能直接启动 `.cmd`、`.bat` 包装脚本（不经 shell 的 spawn 只认 `.exe`）。在 WSL 里运行：
 
 ```bash
-./cage windows-claude            # 默认写到 %USERPROFILE%\.caged-claude\bin
-./cage windows-claude --dir 'C:\Users\me\bin' --instance work
+./cage install-windows-shim            # 默认写到 %USERPROFILE%\.caged-claude\bin
+./cage install-windows-shim --dir 'C:\Users\me\bin' --instance work
 ```
 
-它用 Docker 编译 `windows/` 里的小程序，在目标文件夹写入 `claude.exe` 和同名的 `claude.json`。把客户端的 Claude 路径设成这个 `claude.exe`，或者把文件夹加进 Windows 的 PATH。`claude.exe` 按 `claude.json` 运行 `wsl.exe -d <发行版> --cd <目录> -e <本项目>/bin/claude`，再拼上客户端的参数：
+这个命令只负责安装，不启动 Claude：它用 Docker 编译 `windows/` 里的小程序，在目标文件夹写入 `claude.exe` 和同名的 `claude.json`，之后由客户端去启动 `claude.exe`。把客户端的 Claude 路径设成这个 `claude.exe`，或者把文件夹加进 Windows 的 PATH。`claude.exe` 按 `claude.json` 运行 `wsl.exe -d <发行版> --cd <目录> -e <本项目>/bin/claude`，再拼上客户端的参数：
 
 - 当前目录按 WSL 的路径传入：`C:\a` 是 `/mnt/c/a`，`\\wsl.localhost\<发行版>\home\me\Projects\app` 是 `/home/me/Projects/app`。客户端的项目放在 WSL 的 workspace 里（用 `\\wsl.localhost\...` 路径打开），Claude 就在该项目里工作；Windows 文件夹不在任何 workspace 里，会转到 `claude.client_dir`。
 - stdin、stdout、stderr 原样透传，退出码一致。参数经 Windows 命令行传给 `wsl.exe -e`，带空格、引号、换行的参数也保持原样。
 - 客户端结束 `claude.exe`（Windows 上通常是强制结束）时，`wsl.exe` 和笼子里的 claude 一并结束：`claude.exe` 把自己放进一个关闭即结束全部进程的 Job Object。
 - 客户端设置的环境变量不会进入 WSL，`CLAUDE_CONFIG_DIR` 之类的设置项留空即可；笼子本来也使用自己的 `/home/claude/.claude`。
-- 需要排查时，在 `claude.json` 里加 `"logFile": "C:\\Users\\me\\claude.log"`，每次调用的目录和参数都会记下来。重新运行 `./cage windows-claude` 会覆盖 `claude.json`。
+- 需要排查时，在 `claude.json` 里加 `"logFile": "C:\\Users\\me\\claude.log"`，每次调用的目录和参数都会记下来。重新运行 `./cage install-windows-shim` 会覆盖 `claude.json`。
 - 发行版取自 `WSL_DISTRO_NAME`，没有时用默认发行版；`--distro` 可指定。移动了本项目目录后需要重新运行。
 
 ### 从 workspace 之外调用

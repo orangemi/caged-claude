@@ -7,7 +7,7 @@
 // arguments, so this small program stands in: it reads claude.json next to
 // itself, runs its "command" with the caller's arguments appended, passes
 // stdin, stdout and stderr through untouched, and exits with the same code.
-// `./cage windows-claude` builds it and writes claude.json, which runs
+// `./cage install-windows-shim` builds it and writes claude.json, which runs
 // bin/claude in WSL:
 //
 //	{"command": ["wsl.exe", "-d", "Ubuntu", "--cd", "{wslcwd}", "-e", "/home/me/caged-claude/bin/claude"]}
@@ -68,7 +68,7 @@ func load() config {
 	path := strings.TrimSuffix(exe, filepath.Ext(exe)) + ".json"
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		fail("cannot read %s (run ./cage windows-claude again): %v", path, err)
+		fail("cannot read %s (run ./cage install-windows-shim again): %v", path, err)
 	}
 	var cfg config
 	if err := json.Unmarshal(raw, &cfg); err != nil {

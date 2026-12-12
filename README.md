@@ -56,7 +56,7 @@ workspace:                      # 要交给 Claude 的项目目录，按原路�
 
 想用图形界面，可以用 VS Code 直接连到笼子里的 Claude 容器，不需要 SSH，见 [用 VS Code 连接笼子里的 Claude](docs/vscode.md)。
 
-需要启动 `claude` 的客户端或脚本，可以改用 `bin/claude`：它在调用方的目录里运行笼子里的 Claude，并传入 Claude 相关的环境变量和信号，见 [把笼子里的 Claude 当作宿主的 `claude` 命令](docs/claude-cli.md)。WSL 上的 Windows 客户端用 `./cage windows-claude` 生成的 `claude.exe`。
+需要启动 `claude` 的客户端或脚本，可以改用 `bin/claude`：它在调用方的目录里运行笼子里的 Claude，并传入 Claude 相关的环境变量和信号，见 [把笼子里的 Claude 当作宿主的 `claude` 命令](docs/claude-cli.md)。WSL 上的 Windows 客户端用 `./cage install-windows-shim` 生成的 `claude.exe`。
 
 ## 常见操作
 

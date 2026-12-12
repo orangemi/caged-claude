@@ -215,8 +215,8 @@ class Script(unittest.TestCase):
 
 
 
-class WindowsClaude(unittest.TestCase):
-    """./cage windows-claude builds claude.exe and points claude.json at bin/claude in WSL."""
+class InstallWindowsShim(unittest.TestCase):
+    """./cage install-windows-shim builds claude.exe and points claude.json at bin/claude in WSL."""
 
     def run_cage(self, *argv, env=None):
         temporary = tempfile.TemporaryDirectory(prefix='cg')
@@ -245,7 +245,7 @@ printf 'C:\\Users\\me\r\n'
             (folder / name).write_text(text)
             (folder / name).chmod(0o755)
         base = {'PATH': f'{folder}:/usr/bin:/bin', 'HOME': str(folder), 'CAGED_HOST_WSL': '1'}
-        result = subprocess.run(['sh', str(ROOT / 'cage'), 'windows-claude', *argv], env={**base, **(env or {})},
+        result = subprocess.run(['sh', str(ROOT / 'cage'), 'install-windows-shim', *argv], env={**base, **(env or {})},
                                 cwd=folder, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
         self.addCleanup(lambda: (ROOT / 'state' / '.windows' / 'claude.exe').unlink(missing_ok=True))
         return result, drive
@@ -277,7 +277,7 @@ printf 'C:\\Users\\me\r\n'
     def test_it_refuses_outside_wsl_and_unknown_options(self):
         result, _ = self.run_cage('--bogus')
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('unknown windows-claude option', result.stderr)
+        self.assertIn('unknown install-windows-shim option', result.stderr)
 
 class Signals(unittest.TestCase):
     """The recorded PID is what a forwarded signal reaches, as a real shell runs it."""

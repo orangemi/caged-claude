@@ -24,7 +24,9 @@ Run
   status                    Show containers and the network permit
   claude [args...]          Run Claude Code in the running container
                             (bin/claude is the same, for clients that spawn claude)
-  windows-claude [--dir D]  In WSL: build claude.exe for Windows clients
+  install-windows-shim [--dir D]
+                            In WSL: install claude.exe for Windows clients (it runs
+                            bin/claude in WSL; this command only builds and copies it)
   shell [claude|browser|network] [--root] [-- command...]
                             Open a shell (default: claude) or run one command
   logs [network|browser|claude] [-f] [-n LINES]
@@ -309,10 +311,10 @@ json_string() {  # json_string VALUE: VALUE as a JSON string
     printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"
 }
 
-# `./cage windows-claude` (windows/, docs/claude-cli.md): a claude.exe that a
+# `./cage install-windows-shim` (windows/, docs/claude-cli.md): installs a claude.exe that a
 # Windows client can start in place of claude. It runs bin/claude in this WSL
 # distribution, so Claude still runs in the cage.
-windows_claude() {
+install_windows_shim() {
     dest= instance= distro=${WSL_DISTRO_NAME:-}
     while [ $# -gt 0 ]; do
         case $1 in
@@ -324,18 +326,20 @@ windows_claude() {
             --distro=*) distro=${1#--distro=}; shift ;;
             -h|--help)
                 cat <<'EOF'
-Usage: ./cage windows-claude [--dir WINDOWS_FOLDER] [--instance NAME] [--distro NAME]
+Usage: ./cage install-windows-shim [--dir WINDOWS_FOLDER] [--instance NAME] [--distro NAME]
 
-Build claude.exe for Windows clients (xopc, Orca, ...) and write claude.json
-next to it. Set the client's Claude path to it, or put the folder on PATH.
+Install claude.exe for Windows clients (xopc, Orca, ...): build it, copy it to
+the folder and write claude.json beside it. It starts nothing; the client starts
+claude.exe, which runs bin/claude in this WSL distribution.
+Set the client's Claude path to it, or put the folder on PATH.
 Run it in WSL. Default folder: %USERPROFILE%\.caged-claude\bin
 EOF
                 return 0 ;;
-            *) fail "unknown windows-claude option: $1" ;;
+            *) fail "unknown install-windows-shim option: $1" ;;
         esac
     done
     [ "${CAGED_HOST_WSL:-}" = 1 ] || grep -qi microsoft /proc/version 2>/dev/null \
-        || fail 'windows-claude runs in WSL: it is for clients on the Windows side'
+        || fail 'install-windows-shim runs in WSL: it is for clients on the Windows side'
     command -v wslpath >/dev/null 2>&1 || fail 'wslpath not found; is this WSL?'
     if [ -z "$distro" ]; then
         # Not set in every session (ssh, for one); / is \\wsl.localhost\<distro>\ to Windows.
@@ -389,7 +393,7 @@ EOF
 case ${1:-help} in
     help|-h|--help) usage; exit 0 ;;
     init) shift; init "$@"; exit 0 ;;
-    windows-claude) shift; windows_claude "$@"; exit 0 ;;
+    install-windows-shim) shift; install_windows_shim "$@"; exit 0 ;;
 esac
 
 runner=exec
