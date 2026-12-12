@@ -57,6 +57,23 @@ def dns_query(server='127.0.0.1', *, tcp=False, name='example.com', kind=1, time
         else:
             client.send(packet)
             data = client.recv(8192)
+    return parse_dns_response(data, ident, kind)
+
+
+def parse_dns_response(data, ident, kind):
+    """The rcode and counts of a DNS response, and its A records when kind is 1.
+
+    Callers treat RuntimeError and OSError as "no DNS", so a truncated or
+    malformed response must raise RuntimeError, never IndexError or
+    struct.error.
+    """
+    try:
+        return _parse_dns_response(data, ident, kind)
+    except (IndexError, struct.error):
+        raise RuntimeError('Invalid DNS response') from None
+
+
+def _parse_dns_response(data, ident, kind):
     if len(data) < 12 or data[:2] != ident:
         raise RuntimeError('Invalid DNS response')
     flags, questions, answers, authorities, _ = struct.unpack('!HHHHH', data[2:12])
@@ -80,6 +97,8 @@ def dns_query(server='127.0.0.1', *, tcp=False, name='example.com', kind=1, time
             position = skip_name(position)
             record, _, _, size = struct.unpack('!HHIH', data[position:position + 10])
             position += 10
+            if len(data) < position + size:
+                raise RuntimeError('Invalid DNS response')
             if record == 1 and size == 4:
                 addresses.append(socket.inet_ntoa(data[position:position + size]))
             position += size
@@ -303,6 +322,11 @@ def stun_request(target, timeout):
         client.settimeout(timeout)
         client.sendto(struct.pack('!HHI', 1, 0, cookie) + transaction, target)
         data, _ = client.recvfrom(2048)
+    return parse_stun_response(data, transaction)
+
+
+def parse_stun_response(data, transaction, cookie=0x2112A442):
+    """The public IPv4 address in a STUN binding response for this transaction."""
     if len(data) < 20 or data[8:20] != transaction:
         raise RuntimeError('Invalid STUN response')
     position = 20
