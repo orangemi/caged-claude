@@ -43,6 +43,9 @@ DEFAULTS = {
     # None means <state.dir>/<instance>/claude.
     'claude_config_dir': None,
     'claude_sudo': True,
+    # The browser Claude's browser tools drive: cage (the cage's Chromium), host (the host's
+    # Chrome through the host bridge and the Playwright extension) or off (docs/browser-tools.md).
+    'claude_browser': 'cage',
     'state_dir': str(ROOT / 'state'),
     'state_backend': 'auto',  # image on macOS (no Linux ownership on host folders), dir elsewhere
     'state_size': '64g',  # image backend: apparent size of a new, sparse image
@@ -64,6 +67,7 @@ DEFAULTS = {
     'monitor_retry_max': 300,
 }
 MISSING = object()
+BROWSERS = ('cage', 'host', 'off')
 # Schema/flag mappings; argparse itself does not override the resolution order.
 FIELDS = {
     'node': ('proxy.node', 'NODE'),
@@ -88,6 +92,7 @@ FIELDS = {
     'workspace': ('workspace', 'WORKSPACE'),
     'claude_config_dir': ('claude.config_dir', 'CLAUDE_CONFIG_DIR'),
     'claude_sudo': ('claude.sudo', 'CLAUDE_SUDO'),
+    'claude_browser': ('claude.browser', 'CLAUDE_BROWSER'),
     'state_dir': ('state.dir', 'STATE_DIR'),
     'state_backend': ('state.backend', 'STATE_BACKEND'),
     'state_size': ('state.size', 'STATE_SIZE'),
@@ -335,6 +340,11 @@ def resolve(argv=None, environ=None):
             args.workspace.append(folder)
     args.claude_sudo = boolean(args.claude_sudo, 'claude.sudo')
     args.host_bridge = boolean(args.host_bridge, 'host_bridge.enabled')
+    if args.claude_browser not in BROWSERS:
+        raise ConfigError('claude.browser must be ' + ', '.join(BROWSERS[:-1]) + ' or ' + BROWSERS[-1])
+    if args.claude_browser == 'host' and not args.host_bridge:
+        raise ConfigError('claude.browser: host reaches the host\'s Chrome through the host bridge; '
+                          'enable host_bridge or choose cage or off')
     if args.host_bridge_user is None:
         args.host_bridge_user = env.get('CAGED_HOST_USER') or getpass.getuser()
     if not isinstance(args.host_bridge_user, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}', args.host_bridge_user):

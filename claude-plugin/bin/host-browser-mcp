@@ -1,0 +1,33 @@
+#!/bin/sh
+# Runs on the host, started by bin/browser-mcp over `ssh host` (claude.browser:
+# host, docs/browser-tools.md): Playwright MCP driving the user's own Chrome
+# through the Playwright extension. Each connection opens the extension's
+# connect page in Chrome, where the user allows it; the client then reaches
+# only its own tab group.
+set -eu
+PLAYWRIGHT_MCP_VERSION=${PLAYWRIGHT_MCP_VERSION:?run through bin/browser-mcp}
+# A non-interactive ssh session may not read the login profile that sets PATH.
+PATH=$PATH:/usr/local/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin
+command -v npx >/dev/null 2>&1 || { echo "host-browser-mcp: Node.js (npx) is not installed on the host" >&2; exit 1; }
+set -- --extension --session-name Claude \
+    --cdp-timeout "${CAGED_BROWSER_CONNECT_TIMEOUT:-120000}" \
+    --output-dir "${TMPDIR:-/tmp}/caged-host-browser"
+# CAGED_HOST_CHROME names another Chrome executable. Otherwise Playwright finds
+# the installed Chrome itself, except on WSL, where the user's Chrome is the
+# Windows one.
+chrome=${CAGED_HOST_CHROME:-}
+if [ -z "$chrome" ] && grep -qi microsoft /proc/version 2>/dev/null; then
+    for chrome in "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe" \
+                  "/mnt/c/Program Files (x86)/Google/Chrome/Application/chrome.exe"; do
+        [ -f "$chrome" ] && break
+    done
+    [ -f "$chrome" ] || { echo "host-browser-mcp: Chrome not found under C:\\Program Files" >&2; exit 1; }
+fi
+if [ -n "$chrome" ]; then
+    set -- "$@" --executable-path "$chrome"
+    # Started from a WSL directory, a Windows program complains about UNC
+    # paths; start it from its own drive.
+    case $chrome in /mnt/[a-z]/*) cd "/mnt/$(printf '%s' "$chrome" | cut -d/ -f3)" ;; esac
+fi
+mkdir -p -m 700 "${TMPDIR:-/tmp}/caged-host-browser"
+exec npx --yes "@playwright/mcp@$PLAYWRIGHT_MCP_VERSION" "$@"

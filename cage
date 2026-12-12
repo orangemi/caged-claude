@@ -183,7 +183,7 @@ launch() {
                     $(printf '%s' "${CAGED_PASS_ENV:-}" | tr ':' ' '); do
             case $name in
                 ''|[0-9]*|*[!A-Za-z0-9_]*) continue ;;
-                CLAUDE_CONFIG_DIR|HOME|PATH|USER|LOGNAME|SHELL|PWD|OLDPWD|HOSTNAME|TERM|TMPDIR) continue ;;
+                CLAUDE_CONFIG_DIR|CLAUDE_CODE_PLUGIN_DIRS|HOME|PATH|USER|LOGNAME|SHELL|PWD|OLDPWD|HOSTNAME|TERM|TMPDIR) continue ;;
                 LD_*|PYTHON*|DOCKER_*|CAGED_*) continue ;;
             esac
             set -- "$@" -e "$name"

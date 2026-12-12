@@ -21,6 +21,8 @@ EMPTY_PROXY_ENV = [item for key in (
 
 
 # Read by VS Code's Dev Containers when it attaches (docs/vscode.md).
+# The cage's Claude Code plugin (claude-plugin/): browser MCP and its skill.
+CLAUDE_PLUGIN = stateful.RUNTIME + '/claude-plugin'
 DEVCONTAINER_VSCODE = {'extensions': ['anthropic.claude-code'], 'settings': {'remote.autoForwardPorts': False}}
 
 # Network verify results: (key, label, one-line summary of a passed item).
@@ -417,9 +419,23 @@ class Session:
         return arguments
 
     def runtime_mounts(self):
-        """Read-only probe code and entrypoint, kept out of the persisted state."""
+        """Read-only probe code, entrypoint and Claude plugin, kept out of the persisted state."""
         return {stateful.RUNTIME + '/caged': str(ROOT / 'caged'),
-                stateful.RUNTIME + '/entrypoint.sh': str(ROOT / 'containers' / 'claude' / 'entrypoint.sh')}
+                stateful.RUNTIME + '/entrypoint.sh': str(ROOT / 'containers' / 'claude' / 'entrypoint.sh'),
+                CLAUDE_PLUGIN: str(ROOT / 'claude-plugin')}
+
+    def claude_plugin_environment(self):
+        """Load the cage's plugin in every claude started in the container, pointed at the
+        browser claude.browser names (docs/browser-tools.md); none for off."""
+        browser = self.args.claude_browser
+        if browser == 'off':
+            return []
+        values = {'CLAUDE_CODE_PLUGIN_DIRS': CLAUDE_PLUGIN, 'CAGED_BROWSER': browser}
+        if browser == 'cage':
+            values['CAGED_BROWSER_CDP'] = f'http://127.0.0.1:{self.args.debug_port}'
+        else:  # the host runs the project's own launcher, at the path it has there
+            values['CAGED_HOST_ROOT'] = str(ROOT)
+        return [item for key, value in values.items() for item in ('-e', f'{key}={value}')]
 
     def readonly_destinations(self, role):
         """Mount destinations of a role's container that must be read-only; all others are writable."""
@@ -475,7 +491,7 @@ class Session:
                 *self.managed_labels(client=True), '--label', 'devcontainer.metadata=' + self.devcontainer_metadata(),
                 '--network', 'container:' + self.network_container_id, '--cap-drop', 'NET_RAW',
                 *self.common_environment(), *self.workspace_arguments(), *self.claude_state_arguments(),
-                '-e', 'CAGED_SUDO=' + ('1' if self.args.claude_sudo else '0'),
+                '-e', 'CAGED_SUDO=' + ('1' if self.args.claude_sudo else '0'), *self.claude_plugin_environment(),
                 *(['-e', 'CAGED_HOST_USER=' + self.args.host_bridge_user,
                    '-e', 'CAGED_HOST_BRIDGE=' + hostbridge.target(self.args)] if self.args.host_bridge else []),
                 images.IMAGES['claude']]
