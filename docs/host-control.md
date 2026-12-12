@@ -28,31 +28,41 @@
 
 ## 4. 总体架构
 
-```text
-┌──────────────────────────── 笼子（Claude 容器）────────────────────────────┐
-│                                                                            │
-│  Claude Code ──MCP(stdio)──▶ 统一控制层（caged-claude 的 MCP 服务，python） │
-│                               · 按能力开关：browser / desktop / apps        │
-│                               · 工具白名单、参数检查（如上传只限 workspace）│
-│                               · 会话同意、叫停、操作日志                    │
-│                                    │                    │                  │
-│                     ┌──────────────┘                    └───────┐          │
-│                     ▼                                           ▼          │
-│        Playwright MCP（node，笼子里）                  桌面原语客户端       │
-│          cage 模式：CDP → 笼子的 Chromium                   │              │
-│          host 模式：等待扩展连回 ──────┐                    │              │
-└────────────────────────────────────────┼────────────────────┼──────────────┘
-                                         │ ssh -R 端口转发     │ ssh host
-                                         │ （经宿主桥）        │ （经宿主桥）
-┌────────────────────────── 宿主 ────────┼────────────────────┼──────────────┐
-│                                        ▼                    ▼              │
-│   用户的 Chrome + Playwright 扩展 ──ws://localhost──▶   桌面原语执行器       │
-│   （连接页由 ssh host 打开）                          · Windows：自带 PowerShell│
-│                                                       · macOS：screencapture  │
-│                                                         + Go 小程序          │
-│                                                       · Linux：桌面工具      │
-│   应用自己的接口（Blender Python 等） ◀── ssh host ───────────────────────── │
-└────────────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph CAGE["笼子（Claude 容器）"]
+        CC["Claude Code"]
+        CL["统一控制层<br/>caged-claude 的 MCP 服务（python）<br/>· 按能力开关：browser / desktop / apps<br/>· 工具白名单、参数检查<br/>· 会话同意、叫停、操作日志"]
+        PW["Playwright MCP（node）"]
+        CHR["笼子里的 Chromium"]
+        DC["桌面原语客户端"]
+        AC["应用接口客户端"]
+        CC -- "MCP (stdio)" --> CL
+        CL --> PW
+        CL --> DC
+        CL --> AC
+        PW -- "cage 模式：CDP" --> CHR
+    end
+
+    subgraph BRIDGE["宿主桥（ssh host）"]
+        FWD["ssh -R 端口转发"]
+        EXEC["ssh host 执行命令"]
+    end
+
+    subgraph HOST["宿主"]
+        GC["用户的 Chrome<br/>+ Playwright 扩展"]
+        DX["桌面原语执行器<br/>· Windows：自带 PowerShell<br/>· macOS：screencapture + Go 小程序<br/>· Linux：桌面工具"]
+        APP["应用自己的接口<br/>（Blender Python 等）"]
+    end
+
+    PW -. "host 模式：打开连接页" .-> EXEC
+    EXEC -. "chrome 打开连接页" .-> GC
+    GC -- "ws://127.0.0.1:端口" --> FWD
+    FWD -- "转发回笼子" --> PW
+    DC --> EXEC
+    EXEC --> DX
+    AC --> EXEC
+    EXEC --> APP
 ```
 
 统一控制层对 Claude 只暴露一个 MCP 服务；每类能力是它的一个后端。PR #31 的插件（`claude-plugin/`）和 skill 继续作为加载与使用规则的载体。
@@ -73,17 +83,38 @@ Playwright 扩展模式的工作方式：MCP 在本机 `localhost` 起一个 Web
 
 新方案让 Playwright MCP 在笼子里运行，把“打开浏览器”换成一个笼子里的小脚本（通过 `--executable-path` 指定）：
 
-```text
-笼子：Playwright MCP 在 127.0.0.1:<端口> 监听，调用“浏览器可执行文件”= 笼子里的脚本，参数是连接页 URL
-  │
-  ├─ 1. 从 URL 解析出 <端口>，建立 ssh -N -R 127.0.0.1:<端口>:127.0.0.1:<端口> host
-  │      → 宿主 localhost:<端口> 转发回笼子（宿主桥 sshd 已 AllowTcpForwarding yes）
-  └─ 2. ssh host 用用户的 Chrome 打开连接页 URL
-         · WSL：/mnt/c/.../chrome.exe（从 /mnt/c 启动，避免 UNC 路径警告）
-         · macOS：open -a "Google Chrome" <URL>
-         · Linux：读取宿主桥保存的 CAGED_DESKTOP_ENV 后启动 google-chrome
-宿主：用户在 Chrome 点允许 → 扩展连 ws://localhost:<端口> → ssh -R → 笼子里的 Playwright
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Claude（笼子）
+    participant P as Playwright MCP（笼子）
+    participant S as 打开连接页的脚本（笼子）
+    participant B as 宿主桥（ssh host）
+    participant G as 用户的 Chrome + 扩展（宿主）
+    participant U as 用户
+
+    C->>P: browser_navigate
+    P->>P: 在 [::1]:端口 监听，生成连接页 URL
+    P->>S: 以“浏览器可执行文件”的身份调用，参数是连接页 URL
+    S->>S: 解析端口；把 mcpRelayUrl 改写为 ws://127.0.0.1:端口
+    S->>B: ssh -N -R localhost:端口:localhost:端口 host（后台常驻）
+    S->>B: ssh host：用 Chrome 打开连接页
+    B->>G: chrome.exe / open / google-chrome 连接页 URL
+    G->>U: 显示连接确认页
+    U->>G: 点“允许”
+    G->>B: 连接 ws://127.0.0.1:端口（宿主 localhost）
+    B->>P: 经 ssh -R 转发回笼子的 localhost:端口
+    P->>G: 在 "Claude" 标签组里打开页面、截图……
+    P-->>C: 工具结果
 ```
+
+打开连接页的方式因宿主而异：
+
+- **WSL**：`/mnt/c/.../chrome.exe`，从 `/mnt/c` 启动，避免 UNC 路径警告；
+- **macOS**：`open -a "Google Chrome" <URL>`；
+- **Linux 桌面**：先读取宿主桥保存的 `CAGED_DESKTOP_ENV`，再启动 `google-chrome`。
+
+宿主桥的 sshd 已经 `AllowTcpForwarding yes`，所以 `ssh -R` 不需要改宿主配置。
 
 在 WSL 上，Windows 的 Chrome 访问 `localhost` 能到达 WSL，依赖 WSL 的 **mirrored** 网络模式（已确认当前机器是 mirrored）。
 
