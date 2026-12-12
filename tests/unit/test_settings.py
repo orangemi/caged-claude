@@ -390,11 +390,31 @@ class Settings(unittest.TestCase):
         self.assertIn(f'type=bind,src={ROOT / "claude-plugin"},dst=/caged-runtime/claude-plugin,readonly',claude)
         self.assertIn('CLAUDE_CODE_PLUGIN_DIRS=/caged-runtime/claude-plugin',claude)
         self.assertIn(f'CAGED_BROWSER_CDP=http://127.0.0.1:{args.debug_port}',claude)
+        self.assertIn('CAGED_BROWSER=cage',claude)
         self.assertIn(f'type=bind,src={session.state.root / "bridge"},dst=/run/caged-host,readonly',claude)
         self.assertIn('CAGED_HOST_USER='+args.host_bridge_user,claude)
         self.assertEqual(set(session.expected_mounts('browser')),{str(second),'/config'})
         for value in session.common_environment():
             self.assertIn(value,browser);self.assertIn(value,claude)
+
+    def test_claude_browser_chooses_the_plugin_environment(self):
+        def environment(*argv):
+            session=Session(self.parse(*argv))
+            session.network_container_id,session.network_session_id='fixture-id','fixture-session'
+            command=session.claude_command()
+            return {command[i+1].split('=',1)[0]:command[i+1].split('=',1)[1] for i,item in enumerate(command) if item=='-e'}
+        cage=environment()
+        self.assertEqual((cage['CAGED_BROWSER'],cage['CLAUDE_CODE_PLUGIN_DIRS']),('cage','/caged-runtime/claude-plugin'))
+        self.assertNotIn('CAGED_HOST_ROOT',cage)
+        host=environment('--claude-browser','host')
+        self.assertEqual((host['CAGED_BROWSER'],host['CAGED_HOST_ROOT']),('host',str(ROOT)))
+        self.assertNotIn('CAGED_BROWSER_CDP',host)
+        off=environment('--claude-browser','off')
+        self.assertFalse({'CAGED_BROWSER','CLAUDE_CODE_PLUGIN_DIRS'} & set(off))
+        with self.assertRaisesRegex(ConfigError,'claude.browser must be cage, host or off'):
+            self.parse('--claude-browser','firefox')
+        with self.assertRaisesRegex(ConfigError,'host bridge'):
+            self.parse('--claude-browser','host','--host-bridge','false')
 
     def test_workspace_and_state_paths_are_scoped(self):
         with self.assertRaises(ConfigError):self.parse('--workspace','/does-not-exist')

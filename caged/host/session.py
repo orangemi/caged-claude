@@ -425,10 +425,17 @@ class Session:
                 CLAUDE_PLUGIN: str(ROOT / 'claude-plugin')}
 
     def claude_plugin_environment(self):
-        """Load the cage's plugin in every claude started in the container (docs/browser-tools.md);
-        a user turns it off with `"caged-browser@inline": false` in enabledPlugins."""
-        return ['-e', 'CLAUDE_CODE_PLUGIN_DIRS=' + CLAUDE_PLUGIN,
-                '-e', f'CAGED_BROWSER_CDP=http://127.0.0.1:{self.args.debug_port}']
+        """Load the cage's plugin in every claude started in the container, pointed at the
+        browser claude.browser names (docs/browser-tools.md); none for off."""
+        browser = self.args.claude_browser
+        if browser == 'off':
+            return []
+        values = {'CLAUDE_CODE_PLUGIN_DIRS': CLAUDE_PLUGIN, 'CAGED_BROWSER': browser}
+        if browser == 'cage':
+            values['CAGED_BROWSER_CDP'] = f'http://127.0.0.1:{self.args.debug_port}'
+        else:  # the host runs the project's own launcher, at the path it has there
+            values['CAGED_HOST_ROOT'] = str(ROOT)
+        return [item for key, value in values.items() for item in ('-e', f'{key}={value}')]
 
     def readonly_destinations(self, role):
         """Mount destinations of a role's container that must be read-only; all others are writable."""
