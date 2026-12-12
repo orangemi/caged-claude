@@ -32,8 +32,14 @@ LAYOUT = 1
 MARKER = '.caged-state'
 LOCK = 'lifecycle.lock'
 # Persisted system directories; merged-usr makes /bin, /sbin and /lib
-# symlinks into /usr, so /usr covers every system binary.
-SYSTEM = ('etc', 'usr', 'var', 'opt', 'srv', 'root')
+# symlinks into /usr, so /usr covers every system binary. /home keeps what
+# lives beside the app user's home, such as Homebrew's /home/linuxbrew;
+# /home/claude has its own mount on top of it (docs/stateful-service.md).
+SYSTEM = ('etc', 'usr', 'var', 'opt', 'srv', 'root', 'home')
+# System directories added after an environment may have been seeded, with
+# the mode the image gives them. An older environment gets them empty on its
+# next start; a missing directory of the first release stays an error.
+ADDED_SYSTEM = {'home': '755'}
 HOME = '/home/claude'
 CLAUDE_STATE = HOME + '/.claude'
 RUNTIME = '/caged-runtime'
@@ -80,6 +86,12 @@ def read_marker(root):
         return None
     except ValueError:
         raise StateError(f'State marker {Path(root) / MARKER} is unreadable; refusing to touch this environment.') from None
+
+
+def added_system_script():
+    """Create the system directories added since an environment was seeded, never touching existing ones."""
+    return ''.join(f'[ -d /state/system/{name} ] || install -d -o 0 -g 0 -m {mode} /state/system/{name}\n'
+                   for name, mode in ADDED_SYSTEM.items())
 
 
 def open_state(args):
@@ -187,6 +199,8 @@ class InstanceState:
             if marker is not None:
                 if not self.registry.is_file():
                     self._register(marker['id'])
+                if any(not (self.system / name).is_dir() for name in ADDED_SYSTEM):
+                    self._run(added_system_script(), image, timeout=60)
                 return
             self._remove_leftovers(image)
             self._probe(image)
@@ -251,7 +265,8 @@ rm -rf "$d"
                              f'links, so the environment cannot be persisted there ({error}). {hint}') from None
 
     def _seed_script(self):
-        excludes = ' '.join(f'--exclude=./{path}' for path in DOCKER_MANAGED)
+        # /home/claude is seeded into home/ below, not a second time under system/home.
+        excludes = ' '.join(f'--exclude=./{path}' for path in (*DOCKER_MANAGED, HOME.lstrip('/')))
         # Everything runs as root inside the container: moving a root-owned
         # directory needs write access to the directory itself (its "..").
         # The marker is written last and handed to the launcher's own user.
@@ -334,7 +349,7 @@ class ImageState(InstanceState):
             elif not self.registry.is_file():
                 self._register(marker['id'])
             self._serve(marker['filesystem'], marker['id'])
-            self._run('mkdir -p /state/browser && chmod 700 /state/browser', image, timeout=60)
+            self._run('mkdir -p /state/browser && chmod 700 /state/browser\n' + added_system_script(), image, timeout=60)
 
     def prepare_browser(self):
         """The profile lives in the image; ensure() created it."""

@@ -73,8 +73,9 @@ state/<实例>/
 │   ├── var/   → /var     （dpkg/apt 数据库，必须与 /usr 一同保存）
 │   ├── opt/   → /opt
 │   ├── srv/   → /srv
-│   └── root/  → /root
-├── home/      → /home/claude   # 用户层：claude-user 的 HOME
+│   ├── root/  → /root
+│   └── home/  → /home    （/home/linuxbrew 等 HOME 之外的内容；/home/claude 不在这里）
+├── home/      → /home/claude   # 用户层：claude-user 的 HOME，叠加在 /home 的挂载之上
 ├── claude/    → /home/claude/.claude   # 凭证、设置与会话，700 权限
 ├── browser/   → 浏览器容器的 /config   # Chromium 资料：登录、Cookie、历史，700 权限
 ├── bridge/                 # 宿主桥 socket 与客户端密钥，容器只读挂载
@@ -87,7 +88,11 @@ state/<实例>/
 
 `system`、`home`、`browser` 分开存放，可以分别重置和备份。
 
-只持久化 `/home/claude`，不持久化整个 `/home`。原因是 Linux 宿主上的 workspace 通常在 `/home/<用户>/…`，并按原路径挂载进容器：如果 `/home` 整体是持久化挂载，Docker 会在 `state/<实例>/home` 里为这些 workspace 建出 root 属主的空挂载点目录。同理，workspace 也不能位于 `/var`、`/opt`、`/srv`、`/root` 之下，配置校验会拒绝。
+整个 `/home` 都持久化：`system/home/` 挂到 `/home`，`home/` 再挂到 `/home/claude` 之上。这样装在 `/home` 下、HOME 之外的东西也会保留，最常见的是 Homebrew：它在 Linux 上固定装在 `/home/linuxbrew/.linuxbrew`，只有这个位置能用预编译包。早期版本只持久化 `/home/claude`，Homebrew 在容器重建后就会丢失。
+
+代价是挂载点目录。Linux 宿主上的 workspace 通常在 `/home/<用户>/…`，并按原路径挂载进容器，Docker 会在 `system/home/` 里为它们建出 root 属主的空目录（例如 `/home/orgmi/Projects`）。这些目录只是挂载点，不含 workspace 的内容；之后从配置里去掉某个 workspace，它的空目录会留在环境里，可以在笼子里用 `sudo rmdir` 删掉。workspace 不能是 `/home` 本身，也不能位于 `/home/claude`、`/var`、`/opt`、`/srv`、`/root` 之下，配置校验会拒绝。
+
+旧版本初始化的环境没有 `system/home/`。升级后下一次 `./cage up` 会建一个空的 `system/home/`（root 属主、755，与镜像一致），原有内容不受影响；之前装在 `/home/linuxbrew` 的 Homebrew 已经随旧容器丢失，需要重装一次，之后就会保留。只会补建这类后来新增的目录：`/usr` 之类缺失仍按存储损坏处理，不会悄悄建空。
 
 Claude 的登录凭证和会话按实例单独挂载：
 
@@ -106,7 +111,7 @@ Claude 的登录凭证和会话按实例单独挂载：
 
 1. 取得 `lifecycle.lock`。
 2. **能力检测**：在状态目录里用临时容器检查属主（任意 UID/GID）、`setuid`、符号链接、硬链接、权限位能否被如实保存。任一项不支持就停止并说明原因，**不会悄悄降级**成只保存 HOME（见 §8）。
-3. 用 Claude 镜像运行一次初始化容器（root、无网络），执行 `tar --numeric-owner --xattrs -cpf - etc usr var opt srv root home`，解包到 `state/<实例>/.seed-<id>/`。
+3. 用 Claude 镜像运行一次初始化容器（root、无网络），执行 `tar --numeric-owner --xattrs -cpf - etc usr var opt srv root home`（`/home/claude` 单独打包到 `home/`，不在 `system/home/` 里重复），解包到 `state/<实例>/.seed-<id>/`。
 4. 校验完成后，原子改名为 `system/` 和 `home/`，**最后**写入 `.caged-state`。中断后只会留下 `.seed-*`，下次清理后重来，不会出现初始化到一半的环境。
 
 ### 4.3 每次启动
@@ -114,7 +119,7 @@ Claude 的登录凭证和会话按实例单独挂载：
 容器仍然是可丢弃的外壳（继续使用 `--rm`），每次 `./cage up` 都重新创建：
 
 ```text
---mount type=bind,src=state/<实例>/system/etc,dst=/etc     （usr、var、opt、srv、root 同理）
+--mount type=bind,src=state/<实例>/system/etc,dst=/etc     （usr、var、opt、srv、root、home 同理）
 --mount type=bind,src=state/<实例>/home,dst=/home/claude
 --mount type=bind,src=state/<实例>/claude,dst=/home/claude/.claude
 --mount type=bind,src=<项目>/caged,dst=/caged-runtime/caged,readonly
@@ -155,6 +160,7 @@ Claude 的登录凭证和会话按实例单独挂载：
 | 内容 | 位置 | 是否保留 |
 | --- | --- | --- |
 | HOME 下的一切：下载的文件、模型、数据集、`~/.cache`、`~/.npm`、pip 缓存 | `/home/claude/…` | 保留 |
+| HOME 之外的 `/home`：Homebrew（`/home/linuxbrew`）、其他用户的主目录 | `/home/…` | 保留 |
 | workspace 项目文件 | 宿主原路径（直接挂载） | 保留 |
 | apt 缓存、`/var/tmp` | `/var` | 保留 |
 | 浏览器登录、Cookie、历史 | 浏览器 `/config` | 保留 |
