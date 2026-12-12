@@ -136,7 +136,7 @@ class Script(unittest.TestCase):
     """./cage claude carries the client's environment into the launcher; other commands do not."""
 
     # The order the script lists the names it never forwards.
-    NAMES = ['CLAUDE_CONFIG_DIR', 'HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'PWD', 'OLDPWD', 'HOSTNAME', 'TERM', 'TMPDIR']
+    NAMES = ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_PLUGIN_DIRS', 'HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'PWD', 'OLDPWD', 'HOSTNAME', 'TERM', 'TMPDIR']
 
     def run_cage(self, *argv, env=None):
         with tempfile.TemporaryDirectory(prefix='cg') as temporary:

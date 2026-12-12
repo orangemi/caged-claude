@@ -49,6 +49,9 @@ browser:
 # claude:
 #   config_dir: ../state/caged-claude/claude/profile  # 可用该实例 claude/ 下的子目录。
 #   sudo: true                      # 默认 true：claude-user 可免密码 sudo；false 时只能从宿主 ./cage shell --root。
+#   browser: cage                   # 默认 cage：Claude 的浏览器工具操作笼子里的 Chromium（流量经节点）；
+#                                   # host：操作宿主上你自己的 Chrome（经宿主桥和 Playwright 扩展，流量走宿主网络）；
+#                                   # off：不提供浏览器工具。见 docs/browser-tools.md
 
 # 可选。宿主桥：笼子里 `ssh host` 回到本机，默认开启。开启时笼子里的任何进程都能以你的身份在宿主上执行命令。
 # 宿主需要 python3 和 sshd 程序（不需要开启 SSH 服务）；缺少时只警告，不影响启动。

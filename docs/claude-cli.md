@@ -24,7 +24,7 @@ shell 的 `alias` 不够：GUI 客户端直接 spawn 可执行文件，不经过
 | 行为 | 做法 |
 | --- | --- |
 | 当前目录 | 在调用方的目录里运行。workspace 按原路径挂载，所以路径、Git 和 Claude 的项目标识都不变；经符号链接进入 workspace 的目录也认得 |
-| 环境变量 | 调用方的 `CLAUDE_*`、`ANTHROPIC_*`、`MCP_*`、`OTEL_*`、`DISABLE_*` 原样传入；`CLAUDE_CONFIG_DIR` 除外，笼子使用自己的 `/home/claude/.claude`。客户端自己的变量用 `CAGED_PASS_ENV` 列出，空格或冒号分隔，例如 `CAGED_PASS_ENV=XOPC_SESSION`。`HOME`、`PATH`、`USER`、`SHELL`、`TERM`、`TMPDIR` 等描述宿主的变量，以及 `LD_*`、`PYTHON*`、`DOCKER_*`、`CAGED_*`，即使列出也不传入，它们会弄坏笼子或 launcher |
+| 环境变量 | 调用方的 `CLAUDE_*`、`ANTHROPIC_*`、`MCP_*`、`OTEL_*`、`DISABLE_*` 原样传入；`CLAUDE_CONFIG_DIR` 和 `CLAUDE_CODE_PLUGIN_DIRS` 除外，笼子使用自己的 `/home/claude/.claude` 和自己的插件。客户端自己的变量用 `CAGED_PASS_ENV` 列出，空格或冒号分隔，例如 `CAGED_PASS_ENV=XOPC_SESSION`。`HOME`、`PATH`、`USER`、`SHELL`、`TERM`、`TMPDIR` 等描述宿主的变量，以及 `LD_*`、`PYTHON*`、`DOCKER_*`、`CAGED_*`，即使列出也不传入，它们会弄坏笼子或 launcher |
 | 参数 | 原样传给 Claude。只有放在最前面的 `--instance`、`--app-settings` 由 `./cage` 读取，紧跟在这两个选项后的 `--` 结束它们；其余的 `--`（包括打头的）原样交给 Claude |
 | stdin/stdout | 不是终端时不分配 TTY，`--input-format stream-json` 这类管道协议按字节透传 |
 | 信号 | 发给它的 SIGTERM、SIGINT、SIGHUP 会送到笼子里的 claude，有没有终端都一样（有的客户端在伪终端里启动 claude）。`docker exec` 本身不转发信号，不处理的话取消任务后 claude 会留在笼子里继续运行 |

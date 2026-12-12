@@ -26,11 +26,12 @@ CAGE_OPTIONS = ('--instance', '--app-settings')
 # Claude Code reads these from whoever starts it. The ./cage script forwards
 # the same prefixes into the launcher container; keep the two lists in step.
 FORWARDED_PREFIXES = ('CLAUDE_', 'ANTHROPIC_', 'MCP_', 'OTEL_', 'DISABLE_')
-# Never forwarded, even when listed in CAGED_PASS_ENV: CLAUDE_CONFIG_DIR is a host
-# path (the cage keeps its configuration in /home/claude/.claude), and the rest
+# Never forwarded, even when listed in CAGED_PASS_ENV: CLAUDE_CONFIG_DIR and
+# CLAUDE_CODE_PLUGIN_DIRS are host paths (the cage keeps its configuration in
+# /home/claude/.claude and loads its own plugin), and the rest
 # describe the host or steer the launcher, and would break the container or it.
 # The ./cage script skips the same names; keep the two lists in step.
-NOT_FORWARDED = frozenset({'CLAUDE_CONFIG_DIR', 'HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'PWD', 'OLDPWD',
+NOT_FORWARDED = frozenset({'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_PLUGIN_DIRS', 'HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'PWD', 'OLDPWD',
                            'HOSTNAME', 'TERM', 'TMPDIR'})
 NOT_FORWARDED_PREFIXES = ('LD_', 'PYTHON', 'DOCKER_', 'CAGED_')
 # Extra names to forward, separated by spaces or colons, for a client's own variables.
